@@ -121,7 +121,9 @@ function draw() {
     const drv = app.doc.drivers[key] || {};
     const drvText = (drv.am || drv.pm) ? `${escapeHtml(drv.am || '－')}／${escapeHtml(drv.pm || '－')}` : '運転手';
     const body = !day.known ? '<div class="unknown">利用予定が、まだありません</div>'
-      : [...day.am, ...day.pm].map(l => lineHtml(l, warnKeys)).join('')
+      : day.am.map(l => lineHtml(l, warnKeys)).join('')
+        + (day.am.length && day.pm.length ? '<div class="gap"></div>' : '')   /* 午前（送）と午後（迎）の間も1行あける */
+        + day.pm.map(l => lineHtml(l, warnKeys)).join('')
         + (day.stays.length ? (day.am.length + day.pm.length ? '<div class="gap"></div>' : '') + day.stays.map(s => `<div class="mn st"><i class="mk t">泊</i><span>${escapeHtml(s.name)}</span></div>`).join('') : '');
     h.push(`<div class="pc${key === today ? ' today' : ''}"><div class="d">${S.shortDate(key)}<span class="dv${drv.am || drv.pm ? '' : ' none'}" data-date="${key}">${drvText}</span>${warnDays.has(key) ? '<span class="wm">⚠</span>' : ''}</div>${body}</div>`);
   });

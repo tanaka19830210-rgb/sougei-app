@@ -112,7 +112,7 @@ test('印刷：1日に 送5人＋迎5人 の10行があっても、A4よこ1枚�
   const fri = month.days.get('2026-12-11');
   assert.equal(fri.am.length + fri.pm.length, 10);
   const plan = S.printPlan(month);
-  assert.deepEqual(plan.lines, [11, 11, 11, 11, 6], '日付の行＋10行。最後の週は 12/31（木）の5人だけ');
+  assert.deepEqual(plan.lines, [11.75, 11.75, 11.75, 11.75, 6], '日付の行＋10行＋午前と午後の間のすきま。最後の週は 12/31（木）の5人だけ');
   assert.ok(plan.fits && plan.fontPt >= 6.5 && plan.fontPt <= 8, String(plan.fontPt));
   const quiet = S.printPlan(S.buildMonth({ ym: '2026-12', attendance: new Map(), doc: S.emptyDoc('yahatagaoka', '2026-12'), usual: S.createUsual() }));
   assert.deepEqual([quiet.lines, quiet.fontPt], [[3, 3, 3, 3, 3], 8]);
