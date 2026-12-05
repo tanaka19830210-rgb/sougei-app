@@ -30,6 +30,10 @@ on:
         description: '失敗の知らせ（LINE WORKS）を試しに送る'
         type: boolean
         default: false
+      shirase_jigyousho:
+        description: '試しの知らせを、どの事業所あてで送るか（funny・hitoiki・fit・yahatagaoka。空なら事業所によらない送り先）'
+        type: string
+        default: ''
 
 permissions:
   contents: write
@@ -66,13 +70,29 @@ jobs:
         run: |
           set -o pipefail
           python3 - <<'PY' 2>&1 | tee "$RUNNER_TEMP/attendance.log"
-          import json, subprocess, sys
+          import datetime, json, os, subprocess, sys
           sources = json.load(open('data/attendance-sources.json', encoding='utf-8'))['sources']
-          failed = False
+          tmp = os.environ.get('RUNNER_TEMP', '.')
+          today = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=9))).date()
+          this_month = today.strftime('%Y-%m')
+          next_month = (today.replace(day=28) + datetime.timedelta(days=4)).strftime('%Y-%m')
+          failed = []
           for s in sources:
-              print('==', s['facilityId'], s.get('title', ''))
-              r = subprocess.run([sys.executable, 'app/tools/import_attendance.py', '--dropbox', s['dropbox'], '--out', '.', '--facility', s['facilityId'], '--only-next'])
-              failed = failed or r.returncode != 0
+              fid = s['facilityId']
+              print('==', fid, s.get('title', ''), flush=True)
+              cmd = [sys.executable, 'app/tools/import_attendance.py', '--dropbox', s['dropbox'], '--out', '.', '--facility', fid]
+              # mode が month の事業所（1か月カレンダー）は、今月と来月をぜんぶ読む。ほかは来週だけ
+              cmd += ['--month', this_month, '--month', next_month] if s.get('mode') == 'month' else ['--only-next']
+              r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace')
+              print(r.stdout, end='', flush=True)
+              if r.returncode != 0:
+                  failed.append(fid)
+                  lines = [x for x in r.stdout.splitlines() if x.strip() and '書き出しました' not in x]
+                  with open(os.path.join(tmp, 'detail-%s.txt' % fid), 'w', encoding='utf-8') as f:
+                      f.write('\n'.join(lines[-5:]))
+          # 失敗した事業所を書きのこす（知らせを、その事業所にだけ送るため）
+          with open(os.path.join(tmp, 'failed.txt'), 'w', encoding='utf-8') as f:
+              f.write('\n'.join(failed) + ('\n' if failed else ''))
           sys.exit(1 if failed else 0)
           PY
 
@@ -110,8 +130,18 @@ jobs:
           LW_BOT_ID: ${{ secrets.LW_BOT_ID }}
           LW_CHANNEL_ID: ${{ secrets.LW_CHANNEL_ID }}
         run: |
-          grep -vE "^==|書き出しました" "$RUNNER_TEMP/attendance.log" 2>/dev/null | tail -5 > "$RUNNER_TEMP/detail.txt" || true
-          node app/tools/publish/send-alert.js --kind attendance --title "月曜の利用予定の取りこみ" --url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" --detail-file "$RUNNER_TEMP/detail.txt"
+          URL="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          if [ -s "$RUNNER_TEMP/failed.txt" ]; then
+            # 事業所ごとに、その事業所の人（と、ふだんの送り先）にだけ知らせる
+            while read -r FID; do
+              [ -n "$FID" ] || continue
+              node app/tools/publish/send-alert.js --kind attendance --facility "$FID" --title "月曜の利用予定の取りこみ" --url "$URL" --detail-file "$RUNNER_TEMP/detail-$FID.txt"
+            done < "$RUNNER_TEMP/failed.txt"
+          else
+            # 事業所によらない失敗（保存できなかった、など）
+            grep -vE "^==|書き出しました" "$RUNNER_TEMP/attendance.log" 2>/dev/null | tail -5 > "$RUNNER_TEMP/detail.txt" || true
+            node app/tools/publish/send-alert.js --kind attendance --title "月曜の利用予定の取りこみ" --url "$URL" --detail-file "$RUNNER_TEMP/detail.txt"
+          fi
 
       - name: 失敗の知らせを試しに送る（手で動かして、試すを選んだときだけ）
         if: ${{ inputs.shirase_test }}
@@ -123,4 +153,10 @@ jobs:
           LW_PRIVATE_KEY: ${{ secrets.LW_PRIVATE_KEY }}
           LW_BOT_ID: ${{ secrets.LW_BOT_ID }}
           LW_CHANNEL_ID: ${{ secrets.LW_CHANNEL_ID }}
-        run: node app/tools/publish/send-alert.js --kind attendance --title "月曜の利用予定の取りこみ" --test
+          SHIRASE_FID: ${{ inputs.shirase_jigyousho }}
+        run: |
+          if [ -n "$SHIRASE_FID" ]; then
+            node app/tools/publish/send-alert.js --kind attendance --facility "$SHIRASE_FID" --title "月曜の利用予定の取りこみ" --test
+          else
+            node app/tools/publish/send-alert.js --kind attendance --title "月曜の利用予定の取りこみ" --test
+          fi

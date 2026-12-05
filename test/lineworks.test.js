@@ -324,6 +324,13 @@ test('失敗の知らせ：送り先は 1対1（何人でも）＞ トークル�
   const alerts = { lwUserIds: ['a@works'], attendance: { lwUserIds: ['b@works', 'a@works'] } };
   assert.deepEqual(alertTargets(alerts, common, 'attendance').map(t => t.userId), ['b@works', 'a@works'], '取りこみは2人へ');
   assert.deepEqual(alertTargets(alerts, common, 'publish').map(t => t.userId), ['a@works'], '種類の決まりが無ければ、ふだんの送り先');
+  /* 事業所が分かっている失敗は、ふだんの送り先＋その事業所の人だけ（ほかの事業所の人には送らない） */
+  const facilities = [{ id: 'f1', lwUserId: 'f1@works' }, { id: 'f2', lwUserId: 'f2@works' }, { id: 'f3' }];
+  const to = (al, fid) => alertTargets(al, common, 'attendance', { facilityId: fid, facilities }).map(t => t.userId);
+  assert.deepEqual(to(alerts, 'f2'), ['a@works', 'f2@works']);
+  assert.deepEqual(to(alerts, 'f3'), ['a@works'], '事業所の人が書いてなければ、ふだんの送り先だけ');
+  assert.deepEqual(to({ lwUserIds: ['a@works'], attendance: { byFacility: { f1: { lwUserIds: ['x@works'] } } } }, 'f1'), ['x@works'], '事業所ごとに書いてあれば、それ');
+  assert.deepEqual(to({ lwUserIds: ['f1@works'] }, 'f1'), ['f1@works'], '同じ人は1回だけ');
   assert.equal(argOf(['--title', 'x', '--url', 'y'], 'url'), 'y');
   assert.equal(argOf(['--title'], 'title'), '');
 });

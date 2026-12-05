@@ -13,7 +13,7 @@
 
 export const SCHEMA_VERSION = 1;
 export const DAY_NAMES = ['日', '月', '火', '水', '木', '金', '土'];
-export const DEFAULT_SEATS = 4;
+export const DEFAULT_SEATS = 0;   /* 0＝定員の注意は出さない（八幡が丘は、調整したうえで5人送ることがある） */
 
 /* ---------- 日付（文字 'YYYY-MM-DD' で持つ。時差でずれないよう、toISOString は使わない） ---------- */
 const pad2 = n => String(n).padStart(2, '0');

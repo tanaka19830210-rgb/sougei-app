@@ -98,7 +98,7 @@ async function openMonth(ym) {
 
 function rebuild() {
   app.month = S.buildMonth({ ym: app.ym, attendance: app.attendance, doc: app.doc, usual: app.usual });
-  app.warnings = S.checkMonth(app.month, { seats: Number(app.facility.staySeats) || S.DEFAULT_SEATS, savedDoc: app.savedDoc });
+  app.warnings = S.checkMonth(app.month, { seats: Number(app.facility.staySeats) || 0, savedDoc: app.savedDoc });
   draw();
 }
 
@@ -122,7 +122,7 @@ function draw() {
     const drvText = (drv.am || drv.pm) ? `${escapeHtml(drv.am || '－')}／${escapeHtml(drv.pm || '－')}` : '運転手';
     const body = !day.known ? '<div class="unknown">利用予定が、まだありません</div>'
       : [...day.am, ...day.pm].map(l => lineHtml(l, warnKeys)).join('')
-        + (day.stays.length ? '<div class="gap"></div>' + day.stays.map(s => `<div class="mn st"><i class="mk t">泊</i><span>${escapeHtml(s.name)}</span></div>`).join('') : '');
+        + (day.stays.length ? (day.am.length + day.pm.length ? '<div class="gap"></div>' : '') + day.stays.map(s => `<div class="mn st"><i class="mk t">泊</i><span>${escapeHtml(s.name)}</span></div>`).join('') : '');
     h.push(`<div class="pc${key === today ? ' today' : ''}"><div class="d">${S.shortDate(key)}<span class="dv${drv.am || drv.pm ? '' : ' none'}" data-date="${key}">${drvText}</span>${warnDays.has(key) ? '<span class="wm">⚠</span>' : ''}</div>${body}</div>`);
   });
   $('cal').innerHTML = h.join('');
