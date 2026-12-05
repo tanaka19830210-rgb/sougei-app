@@ -69,6 +69,8 @@ test('いつもの値：前の送迎表（車の表と連絡らん）と、保�
   assert.deepEqual(S.allDrivers(usual).sort(), ['川口', '森本']);
   assert.equal(S.whoShort('他：ホームA'), '他');
   assert.equal(S.whoShort('母'), '母');
+  assert.equal(S.whoPlace('他：ホームA'), 'ホームA', '他の横に、事業所の名前も出す');
+  assert.equal(S.whoPlace('母'), '');
   assert.equal(S.readOldNote('山田様休み'), null);
   assert.equal(S.timeFromNote('9時迎え', 's'), '9:00');
   assert.equal(S.timeFromNote('7:30迎え', 's'), '7:30');
@@ -99,6 +101,21 @@ test('保存する形：見えている行をぜんぶ写す。利用予定か�
   assert.deepEqual(out.legs['2026-12-10|山田|m'], { mode: 'none', time: '', place: '', who: '' });
   assert.deepEqual(out.drivers, { '2026-12-10': { am: '', pm: '川口' } });
   assert.equal(out.month, '2026-12');
+});
+
+test('印刷：1日に 送5人＋迎5人 の10行があっても、A4よこ1枚に収まる字の大きさを出す', () => {
+  const five = ['井上', '山田', '小林', '高橋', '藤井'], next = ['岡田', '中村', '藤本', '木下', '村上'];
+  const wk = start => ({ weekStart: start, days: { 1: [], 2: [], 3: [], 4: five.map((n, i) => e(n, '迎', i + 1)),
+    5: [...five.map((n, i) => e(n, '送', i + 1)), ...next.map((n, i) => e(n, '迎', i + 1))], 6: next.map((n, i) => e(n, '送', i + 1)), 7: [] } });
+  const att = S.mergeAttendance(['2026-11-30', '2026-12-07', '2026-12-14', '2026-12-21', '2026-12-28'].map(wk));
+  const month = S.buildMonth({ ym: '2026-12', attendance: att, doc: S.emptyDoc('yahatagaoka', '2026-12'), usual: S.createUsual() });
+  const fri = month.days.get('2026-12-11');
+  assert.equal(fri.am.length + fri.pm.length, 10);
+  const plan = S.printPlan(month);
+  assert.deepEqual(plan.lines, [11, 11, 11, 11, 6], '日付の行＋10行。最後の週は 12/31（木）の5人だけ');
+  assert.ok(plan.fits && plan.fontPt >= 6.5 && plan.fontPt <= 8, String(plan.fontPt));
+  const quiet = S.printPlan(S.buildMonth({ ym: '2026-12', attendance: new Map(), doc: S.emptyDoc('yahatagaoka', '2026-12'), usual: S.createUsual() }));
+  assert.deepEqual([quiet.lines, quiet.fontPt], [[3, 3, 3, 3, 3], 8]);
 });
 
 test('表に出す名前：名字が分からない人は、画面で直せる。行の鍵は予定表のお名前のまま', () => {

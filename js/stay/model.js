@@ -235,6 +235,28 @@ export function buildMonth({ ym, attendance, doc, usual }) {
 
 /* 無の横に出す字：家族はそのまま（母・父…）、他の事業所は「他」、自立は「自立」 */
 export const whoShort = who => (String(who || '').startsWith('他') ? '他' : String(who || ''));
+/* 「他：○○」の ○○（送り迎えをする事業所の名前）。無ければ空 */
+export const whoPlace = who => { const m = /^他[：:]\s*(.+)$/.exec(String(who || '')); return m ? m[1].trim() : ''; };
+
+/* 印刷のための、週ごとの行数（日付の行＋送・迎・無の行＋泊）。1日に 送5人＋迎5人 の10行まである。
+   lines＝週ごとのいちばん多い日の行数（少なくとも3）、fontPt＝A4よこ1枚に収まる字の大きさ（大きくても8pt） */
+export function printPlan(month, { heightMm = 172, maxPt = 8, minPt = 5 } = {}) {
+  const lines = [];
+  for (let i = 0; i < month.keys.length; i += 7) {
+    let most = 3;
+    month.keys.slice(i, i + 7).forEach(key => {
+      const d = month.days.get(key);
+      if (!d || !d.inMonth) return;
+      most = Math.max(most, 1 + d.am.length + d.pm.length + (d.stays.length ? d.stays.length + 0.75 : 0));
+    });
+    lines.push(most);
+  }
+  const total = lines.reduce((a, b) => a + b, 0);
+  const room = heightMm - 5 - lines.length * 1.6;          /* 曜日の行と、ますの上下のすきまを引く */
+  const fit = room / (total * 0.3528 * 1.25);              /* 1pt＝0.3528mm、行の高さは字の1.25倍 */
+  const fontPt = Math.max(minPt, Math.min(maxPt, Math.floor(fit * 10) / 10));
+  return { lines, fontPt, fits: fit >= minPt };
+}
 
 /* ---------- 保存する形 ---------- */
 export function emptyDoc(facilityId, ym) {

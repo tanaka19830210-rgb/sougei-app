@@ -52,10 +52,11 @@ i.mk.t{background:#efe7d2;color:#6d6044;}
 @media print{
   body.stay #stage{padding:0;}
   .legend{font-size:7.5pt;margin:0 0 1.5mm;}
-  #cal{font-size:8pt;height:172mm;grid-template-rows:auto repeat(var(--rows,5),minmax(0,1fr));}
+  #cal{font-size:var(--pfs,8pt);height:172mm;grid-template-rows:auto var(--rowtpl,repeat(var(--rows,5),minmax(0,1fr)));}
   .pc{min-height:0;padding:.5mm 1mm;}
   .pc.today{background:#fff;}
-  .mn{line-height:1.3;padding:0;}
+  .mn{line-height:1.25;padding:0;}
+  .pc .d{line-height:1.25;margin-bottom:0;}
   /* 注意の黄色いわくは、印刷には出さない */
   .mn.warn{background:none;box-shadow:none;}
   .pc .d .wm,.pc .d .dv.none{display:none;}

@@ -107,7 +107,7 @@ function lineHtml(l, warnKeys) {
   const car = l.mode === 'car';
   const mark = car ? `<i class="mk ${l.k}">${l.k === 's' ? '送' : '迎'}</i>` : '<i class="mk n">無</i>';
   const time = l.time ? `<b>${l.time}</b>` : '<b class="none">--:--</b>';
-  const tail = car ? `<span class="pl">${escapeHtml(l.place)}</span>` : (l.who ? `<span class="wh">${escapeHtml(S.whoShort(l.who))}</span>` : '');
+  const tail = car ? `<span class="pl">${escapeHtml(l.place)}</span>` : (l.who ? `<span class="wh">${escapeHtml(S.whoShort(l.who))}</span>${S.whoPlace(l.who) ? `<span class="pl">${escapeHtml(S.whoPlace(l.who))}</span>` : ''}` : '');
   return `<div class="mn${warnKeys.has(S.legKey(l)) ? ' warn' : ''}" data-key="${escapeHtml(S.legKey(l))}">${mark}<span class="nm">${escapeHtml(l.name)}</span>${time}${tail}</div>`;
 }
 function draw() {
@@ -127,6 +127,10 @@ function draw() {
   });
   $('cal').innerHTML = h.join('');
   $('cal').style.setProperty('--rows', String(app.month.keys.length / 7));
+  /* 印刷：行の多い週を高く、少ない週を低くする。字は、1枚に収まる大きさにする */
+  const plan = S.printPlan(app.month);
+  $('cal').style.setProperty('--rowtpl', plan.lines.map(n => `minmax(0,${n}fr)`).join(' '));
+  $('cal').style.setProperty('--pfs', plan.fontPt + 'pt');
   $('monthlabel').textContent = S.monthLabel(app.ym);
   $('printhead').textContent = `${app.facility.printTitle || app.facility.name}　${S.monthLabel(app.ym)}`;
   $('thism').classList.toggle('solid', app.ym === thisMonth());
