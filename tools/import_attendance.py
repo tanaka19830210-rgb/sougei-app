@@ -140,6 +140,11 @@ def is_stay_month(ws):
     return any(compact(ws.cell(r, 2).value) == '短期入所サービス' for r in range(1, min(ws.max_row, 120) + 1))
 
 
+def is_memo(text):
+    """名前ではなくメモか（数字がある、または 便・迎・送 の字がある）"""
+    return bool(re.search(r'[0-9０-９]|便|迎|送', text))
+
+
 def family_of(full, known):
     """フルネーム（「名字名前」で間があかない）から名字を決める。
     これまでの送迎表に出てくる名字（known）のうち、頭が合ういちばん長いもの。無ければそのまま"""
@@ -165,9 +170,13 @@ def read_stay_month(ws, year, month, known=()):
             cols = found
             break
     days = {}
+    room = 0
     for r in range(2, ws.max_row + 1):
         if compact(ws.cell(r, 2).value) != '短期入所サービス':
             continue
+        # 部屋の番号は、左はしの「1号室」から（1部屋に名前の段が2つある。下の段は、同じ日の入れかわりの人かメモ）
+        label = re.match(r'(\d+)号室', compact(ws.cell(r - 1, 1).value))
+        room = int(label.group(1)) if label else room
         name_row, move_row = r - 1, r + 1
         for d, c in cols.items():
             try:
@@ -178,9 +187,15 @@ def read_stay_month(ws, year, month, known=()):
             if not full or full == '氏名':
                 continue
             move = compact(ws.cell(move_row, c).value)
+            # 名前の段に「1便」「9時迎え」のようなメモが書いてあることがある。人として数えず、同じ部屋の人のメモにする
+            if not compact(ws.cell(r, c).value) and not move and is_memo(full):
+                for e in days.get(date, []):
+                    if e['room'] == room:
+                        e['note'] = (e.get('note', '') + ' ' + full).strip()
+                continue
             days.setdefault(date, []).append({
                 'name': full, 'family': family_of(full, known), 'memo': move,
-                'out': '送' in move, 'ret': '迎' in move,
+                'out': '送' in move, 'ret': '迎' in move, 'room': room,
             })
     return days
 
@@ -203,6 +218,11 @@ def known_families(out_dir, facility):
                     for row in ((t.get(leg) or {}).get('rows') or []):
                         if row.get('name'):
                             names.add(compact(row['name']))
+            # 送迎しない人は、連絡らんに「名字　だれが　時刻」と書いてあった。その名字も拾う
+            for note in (d.get('notes') or []):
+                m = re.match(r'^(\S{1,5}?)様?\s+\S+\s+\d{1,2}[:：]\d{2}', str(note).replace('　', ' ').strip())
+                if m and not re.search(r'[0-9０-９]', m.group(1)):
+                    names.add(m.group(1))
     return names
 
 
@@ -265,6 +285,20 @@ def dropbox_download(target):
     return io.BytesIO(http('https://content.dropboxapi.com/2/files/download', b'', headers))
 
 
+def month_weeks(ym):
+    """その月にかかる週の月曜（前後の日を見て来る日・帰る日を決めるので、前後1週ずつ多く）"""
+    y, m = (int(x) for x in ym.split('-'))
+    first = datetime.date(y, m, 1)
+    last = (first.replace(day=28) + datetime.timedelta(days=4)).replace(day=1) - datetime.timedelta(days=1)
+    start = first - datetime.timedelta(days=first.weekday() + 7)
+    end = last - datetime.timedelta(days=last.weekday()) + datetime.timedelta(days=7)
+    out = []
+    while start <= end:
+        out.append(start)
+        start += datetime.timedelta(days=7)
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--xlsx')
@@ -272,6 +306,7 @@ def main():
     ap.add_argument('--out', required=True)
     ap.add_argument('--facility', required=True)
     ap.add_argument('--only-next', action='store_true', help='来週のぶんだけ読む（今週はさわらない）')
+    ap.add_argument('--month', help='その月にかかる週をぜんぶ読む（YYYY-MM）。ショートステイの1か月の表に使う')
     ap.add_argument('--today', help='たしかめ用：今日の日付（YYYY-MM-DD）。ふつうは付けない')
     a = ap.parse_args()
 
@@ -283,6 +318,8 @@ def main():
     monday = today - datetime.timedelta(days=today.weekday())
     source = a.xlsx if a.xlsx else dropbox_download(a.dropbox)
     starts = [monday + datetime.timedelta(days=7)] if a.only_next else [monday, monday + datetime.timedelta(days=7)]
+    if a.month:
+        starts = month_weeks(a.month)
     weeks = read_weeks(source, starts, known_families(a.out, a.facility))
 
     folder = os.path.join(a.out, 'data', a.facility, 'attendance')

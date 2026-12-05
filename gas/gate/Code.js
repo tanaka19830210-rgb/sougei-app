@@ -225,6 +225,9 @@ function ruleOf_(path) {
   if (path === 'data/facilities.json') return { kind: 'facilities', write: false };
   var m = path.match(new RegExp('^data/([a-z0-9_-]+)/(weeks|attendance)/' + DATE_FILE + '$'));
   if (m) return { kind: m[2], fid: m[1], write: m[2] === 'weeks' };
+  /* ショートステイの1か月の送迎表（名前は「その月の1日.json」） */
+  m = path.match(new RegExp('^data/([a-z0-9_-]+)/stay/' + DATE_FILE + '$'));
+  if (m) return { kind: 'stay', fid: m[1], write: true };
   m = path.match(/^data\/([a-z0-9_-]+)\/rules\.json$/);
   if (m) return { kind: 'rules', fid: m[1], write: true };
   /* LINE WORKS へ送る頼みごと（置くだけ。読めない。事業所名に - は使わない） */
