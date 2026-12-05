@@ -306,7 +306,7 @@ def main():
     ap.add_argument('--out', required=True)
     ap.add_argument('--facility', required=True)
     ap.add_argument('--only-next', action='store_true', help='来週のぶんだけ読む（今週はさわらない）')
-    ap.add_argument('--month', help='その月にかかる週をぜんぶ読む（YYYY-MM）。ショートステイの1か月の表に使う')
+    ap.add_argument('--month', action='append', help='その月にかかる週をぜんぶ読む（YYYY-MM）。ショートステイの1か月の表に使う。2つ書けば2か月ぶん')
     ap.add_argument('--today', help='たしかめ用：今日の日付（YYYY-MM-DD）。ふつうは付けない')
     a = ap.parse_args()
 
@@ -319,7 +319,7 @@ def main():
     source = a.xlsx if a.xlsx else dropbox_download(a.dropbox)
     starts = [monday + datetime.timedelta(days=7)] if a.only_next else [monday, monday + datetime.timedelta(days=7)]
     if a.month:
-        starts = month_weeks(a.month)
+        starts = sorted({d for ym in a.month for d in month_weeks(ym)})
     weeks = read_weeks(source, starts, known_families(a.out, a.facility))
 
     folder = os.path.join(a.out, 'data', a.facility, 'attendance')

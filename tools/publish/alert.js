@@ -55,8 +55,21 @@ function targetsOf(a) {
   if (String(a.lwChannelId || '').trim()) return [{ channelId: String(a.lwChannelId).trim() }];
   return [];
 }
-export function alertTargets(alerts, env = {}, kind = '') {
+/*
+  事業所が分かっている失敗（--facility）は、その事業所にだけ知らせる：
+    1. data/alerts.json の <種類>.byFacility.<事業所> があれば、そこへ
+    2. 無ければ「ふだんの送り先（いちばん上の lwUserIds）」＋「その事業所の人（facilities.json の lwUserId）」
+  ほかの事業所の人には送らない。
+*/
+export function alertTargets(alerts, env = {}, kind = '', { facilityId = '', facilities = [] } = {}) {
   const a = alerts && typeof alerts === 'object' ? alerts : {};
+  if (facilityId) {
+    const own = targetsOf(((a[kind] || {}).byFacility || {})[facilityId]);
+    if (own.length) return own;
+    const f = (Array.isArray(facilities) ? facilities : []).find(x => x && x.id === facilityId) || {};
+    const both = targetsOf({ lwUserIds: [...targetsOf({ lwUserIds: a.lwUserIds, lwUserId: a.lwUserId }).map(t => t.userId), f.lwUserId] });
+    if (both.length) return both;
+  }
   const byKind = kind ? targetsOf(a[kind]) : [];
   if (byKind.length) return byKind;
   const base = targetsOf(a);
@@ -67,7 +80,8 @@ export function alertTargets(alerts, env = {}, kind = '') {
 
 export async function runAlert(argv, env = process.env) {
   const dataDir = env.DATA_DIR || process.cwd();
-  const title = argOf(argv, 'title') || '自動の処理';
+  let title = argOf(argv, 'title') || '自動の処理';
+  const facilityId = argOf(argv, 'facility');
   const url = argOf(argv, 'url');
   const detailFile = argOf(argv, 'detail-file');
   let detail = '';
@@ -75,7 +89,13 @@ export async function runAlert(argv, env = process.env) {
   let alerts = null;
   try { alerts = JSON.parse(await readFile(join(dataDir, 'data', 'alerts.json'), 'utf8')); } catch (e) { alerts = null; }
 
-  const targets = alertTargets(alerts, env, argOf(argv, 'kind'));
+  let facilities = [];
+  if (facilityId) {
+    try { facilities = JSON.parse(await readFile(join(dataDir, 'data', 'facilities.json'), 'utf8')).facilities || []; } catch (e) { facilities = []; }
+    const f = facilities.find(x => x && x.id === facilityId);
+    title += `（${(f && (f.shortName || f.name)) || facilityId}）`;
+  }
+  const targets = alertTargets(alerts, env, argOf(argv, 'kind'), { facilityId, facilities });
   if (!targets.length) { console.log('知らせる先がありません（data/alerts.json も LW_CHANNEL_ID もない）'); return; }
   const text = alertText({ title, detail, url, test: argv.includes('--test') });
   console.log(text);
