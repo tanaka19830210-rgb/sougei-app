@@ -247,7 +247,10 @@ export function printPlan(month, { heightMm = 172, maxPt = 8, minPt = 5 } = {}) 
     month.keys.slice(i, i + 7).forEach(key => {
       const d = month.days.get(key);
       if (!d || !d.inMonth) return;
-      most = Math.max(most, 1 + d.am.length + d.pm.length + (d.stays.length ? d.stays.length + 0.75 : 0));
+      const legs = d.am.length + d.pm.length;
+      /* すきま（0.75行ぶん）：午前と午後の間、送迎の行と泊の間 */
+      const gaps = (d.am.length && d.pm.length ? 0.75 : 0) + (legs && d.stays.length ? 0.75 : 0);
+      most = Math.max(most, 1 + legs + d.stays.length + gaps);
     });
     lines.push(most);
   }
