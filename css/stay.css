@@ -20,32 +20,42 @@ i.mk.t{background:#efe7d2;color:#6d6044;}
 .pc{border-right:1px solid #bbb;border-bottom:1px solid #bbb;padding:3px 5px 6px;min-height:8.5em;overflow:hidden;}
 .pc:nth-child(7n){border-right:0;}
 .pc.off{background:#f3f3f3;color:#aaa;}
-.pc.today{background:#f5faf2;}
+/* 土日に色：土＝うすい青、日＝うすい赤（印刷にも出す） */
+.pc.sat{background:#eef4fc;}
+.pc.sun{background:#fdf0ef;}
+.pc.sat .d{color:#2c63a8;}
+.pc.sun .d{color:#c0392b;}
+.pc.sat .d .dv,.pc.sun .d .dv{color:#444;}
+.pc.today:not(.sat):not(.sun){background:#f5faf2;}
+.pc.today{box-shadow:inset 0 0 0 2px #9cc79a;}
 .pc .d{display:flex;align-items:baseline;gap:6px;font-weight:700;border-bottom:1px dotted #ccc;margin-bottom:2px;}
 .pc .d .dv{font-weight:400;font-size:.9em;color:#444;cursor:pointer;border-radius:4px;padding:1px 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .pc .d .dv.none{color:#bbb;}
 .pc .d .wm{margin-left:auto;font-size:.85em;}
+.pc .d .add{margin-left:auto;flex:none;border:1px solid #9cc79a;background:#fff;color:#2e7d32;border-radius:6px;font:inherit;font-weight:700;line-height:1;padding:2px 7px;cursor:pointer;}
+.pc .d .wm + .add{margin-left:4px;}
 .mn{display:flex;align-items:center;gap:4px;line-height:1.5;white-space:nowrap;overflow:hidden;cursor:pointer;border-radius:4px;padding:1px 2px;}
 .mn .nm{font-weight:700;flex:none;}
 .mn b{font-weight:400;font-variant-numeric:tabular-nums;flex:none;}
 .mn b.none{color:#c0392b;}
 .mn .pl{color:#555;overflow:hidden;text-overflow:ellipsis;}
 .mn .wh{font-size:.9em;font-weight:700;color:#555;background:#ececec;border-radius:3px;padding:0 .3em;flex:none;}
-.mn.st{color:#8a7d5c;cursor:default;}
+.mn.st{color:#8a7d5c;}
 .mn.warn{background:#fff3c4;box-shadow:inset 0 0 0 1px #e0b400;}
 .pc .gap{height:.75em;}
 .pc .unknown{color:#aaa;font-size:.9em;margin-top:4px;}
-@media (hover:hover){.mn:not(.st):hover,.pc .d .dv:hover{background:#eef6e9;}}
+@media (hover:hover){.mn:hover,.pc .d .dv:hover{background:#eef6e9;}}
 
 /* 入力らんの選ぶボタン（v2.css の .quick を少し大きく） */
 .sheet .quick button{font-size:16px;padding:9px 14px;min-height:44px;position:relative;}
 .sheet .quick button .us{position:absolute;top:-9px;right:-4px;font-size:10px;background:#2e9a3a;color:#fff;border-radius:6px;padding:0 5px;line-height:1.5;}
 .sheet .quick button.typ{border-style:dashed;color:#666;background:#fff;}
-.sheet .quick button.typ.on{color:#fff;}
+.sheet .quick button.typ.on{color:#fff;background:var(--green);border-style:solid;}
 .sheet .typed{display:none;margin-top:6px;}
 .sheet .typed.on{display:block;}
 .sheet select.timepick{font:inherit;font-size:18px;padding:9px 10px;border:2px solid var(--line);border-radius:10px;background:#fff;margin-top:6px;}
 .sheet .sub{margin:-6px 0 4px;color:var(--sub);font-size:14px;}
+.sheet .btn2.danger{color:#c0392b;border-color:#e3a59d;background:#fff;}
 
 /* ---------- 印刷：A4よこ1枚 ---------- */
 @page{size:A4 landscape;margin:8mm;}
@@ -54,11 +64,13 @@ i.mk.t{background:#efe7d2;color:#6d6044;}
   .legend{font-size:7.5pt;margin:0 0 1.5mm;}
   #cal{font-size:var(--pfs,8pt);height:172mm;grid-template-rows:auto var(--rowtpl,repeat(var(--rows,5),minmax(0,1fr)));}
   .pc{min-height:0;padding:.5mm 1mm;}
-  .pc.today{background:#fff;}
+  .pc.today:not(.sat):not(.sun){background:#fff;}
+  .pc.today{box-shadow:none;}
   .mn{line-height:1.25;padding:0;}
   .pc .d{line-height:1.25;margin-bottom:0;}
   /* 注意の黄色いわくは、印刷には出さない */
   .mn.warn{background:none;box-shadow:none;}
-  .pc .d .wm,.pc .d .dv.none{display:none;}
+  .pc .d .wm,.pc .d .dv.none,.pc .d .add{display:none;}
+  .pc.sat,.pc.sun{-webkit-print-color-adjust:exact;print-color-adjust:exact;}
   .mn b.none{color:inherit;}
 }
