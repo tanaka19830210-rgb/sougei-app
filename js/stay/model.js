@@ -51,7 +51,7 @@ export function normTime(t) {
   const m = /^(\d{1,2})[:：](\d{2})/.exec(String(t || '').trim());
   return m ? `${Number(m[1])}:${m[2]}` : '';
 }
-const minutesOf = t => { const m = /^(\d{1,2}):(\d{2})$/.exec(t || ''); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
+export const minutesOf = t => { const m = /^(\d{1,2}):(\d{2})$/.exec(t || ''); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
 const byTime = (a, b) => (minutesOf(a.time) ?? 9999) - (minutesOf(b.time) ?? 9999);
 
 /* ---------- 利用予定をまとめる ---------- */
@@ -103,7 +103,7 @@ export function deriveDays(attendance, dateKeys) {
 }
 
 /* 行の鍵は、予定表のお名前（id）で作る。画面に出す名前（name）は、あとから直せるので鍵にしない */
-export const legKey = leg => `${leg.date}|${leg.id || leg.name}|${leg.k}`;
+export const legKey = leg => leg.key || `${leg.date}|${leg.id || leg.name}|${leg.k}`;
 
 /* ---------- 「いつもの値」：これまでの記録から、その人のいつもの行き先・時刻・だれが、を数える ---------- */
 export function createUsual() {
@@ -134,10 +134,12 @@ export function addUsual(usual, { name, k, mode, time, place, who }) {
 export function addUsualFromDoc(usual, doc) {
   if (!doc) return;
   Object.entries(doc.legs || {}).forEach(([key, v]) => {
-    const [, name, k] = key.split('|');
-    if (name && (k === 's' || k === 'm') && v) addUsual(usual, { name, k, mode: v.mode, time: v.time, place: v.place, who: v.who });
+    const [, raw, k3] = key.split('|');
+    const name = String((v && v.name) || raw || '').replace(/^\+/, '');
+    const k = (v && v.k) || k3;
+    if (name && (k === 's' || k === 'm') && v && (v.mode === 'car' || v.mode === 'none')) addUsual(usual, { name, k, mode: v.mode, time: v.time, place: v.place, who: v.who });
   });
-  Object.values(doc.drivers || {}).forEach(d => { bump(usual.drivers, 'all', d && d.am); bump(usual.drivers, 'all', d && d.pm); });
+  Object.values(doc.drivers || {}).forEach(d => [d && d.am, d && d.pm].forEach(x => driverNames(x).forEach(n => bump(usual.drivers, 'all', n))));
 }
 
 /* 連絡らんの「名前　だれが　時刻」を読む（前の送迎表では、送迎しない人を連絡らんに手で書いていた） */
@@ -160,7 +162,7 @@ export function addUsualFromWeek(usual, week) {
     Object.values((day && day.trips) || {}).forEach(trip => {
       [['out', 's'], ['ret', 'm']].forEach(([leg, k]) => {
         const t = (trip && trip[leg]) || {};
-        bump(usual.drivers, 'all', t.driver);
+        driverNames(t.driver).forEach(n => bump(usual.drivers, 'all', n));
         (t.rows || []).forEach(r => { if (r && r.name) addUsual(usual, { name: r.name, k, mode: 'car', time: r.time, place: r.place || '自宅' }); });
       });
     });
@@ -186,6 +188,13 @@ export const allPlaces = usual => top(usual.places.get('all'));
 export const allWhos = usual => top(usual.whos.get('all'));
 export const allDrivers = usual => top(usual.drivers.get('all'));
 
+/* 前の送迎表の運転手らんは「1森・2川口」「森・日中支援」のように書いてある。スタッフの名前だけを1人ずつ取り出す */
+export function driverNames(text) {
+  return String(text || '').split(/[・、,，\/／\s　&＆+＋→]+/)
+    .map(t => t.replace(/^[0-9０-９①-⑨]+(便|号車?)?/, '').replace(/[0-9０-９]+$/, '').replace(/(さん|様)$/, '').trim())
+    .filter(t => t && t.length <= 5 && !/支援|送迎|日中|姉弟|兄弟|未定|なし|休|[-－ー?？]/.test(t));
+}
+
 /* 予定表のメモ「9時迎え」「7:30迎え」から時刻を読む。午前の行には午前の時刻だけ、午後の行には午後の時刻だけ */
 export function timeFromNote(note, k) {
   const m = /(\d{1,2})(?:[:：](\d{2})|時(?:(\d{1,2})分|半)?)/.exec(String(note || ''));
@@ -197,11 +206,17 @@ export function timeFromNote(note, k) {
 }
 
 /* ---------- 1行ぶんの中身を決める（保存してあればそれ、無ければ いつもの値） ---------- */
+/* mode：car＝当社の車（送・迎）／none＝無／stay＝泊／off＝この日は出さない（手で消した）。
+   k：s＝午前（送）／m＝午後（迎）／t＝連泊の途中。手で 送⇔迎 を変えたときは、保存した k が勝つ */
 export function resolveLeg(leg, doc, usual) {
-  const saved = doc && doc.legs && doc.legs[legKey(leg)];
+  const key = legKey(leg);
+  const saved = doc && doc.legs && doc.legs[key];
   if (saved) {
-    return { ...leg, mode: saved.mode === 'none' ? 'none' : 'car', time: normTime(saved.time), place: String(saved.place || ''), who: String(saved.who || ''), saved: true };
+    const k = saved.k === 's' || saved.k === 'm' ? saved.k : leg.k;
+    return { ...leg, key, k, mode: saved.mode, time: normTime(saved.time), place: String(saved.place || ''), who: String(saved.who || ''), saved: true };
   }
+  if (leg.k === 't') return { ...leg, key, mode: 'stay', time: '', place: '', who: '', saved: false };
+  leg = { ...leg, key };
   const mode = leg.company ? 'car' : 'none';
   return {
     ...leg, mode,
@@ -221,16 +236,33 @@ export function buildMonth({ ym, attendance, doc, usual }) {
   const days = new Map();
   keys.forEach(key => {
     const d = derived.get(key);
-    const legs = d.legs.map(l => resolveLeg(shown(l), doc, usual));
+    /* 利用予定から決まった行（送・迎・泊）＋ 手で足した行。どれも、保存した中身で 送・迎・無・泊・消す を変えられる */
+    const items = [
+      ...d.legs,
+      ...d.stays.map(s => ({ ...s, date: key, k: 't', company: false })),
+      ...(d.known ? manualLegs(doc, key) : [])
+    ].map(x => resolveLeg(shown(x), doc, usual));
+    const legs = items.filter(l => l.mode === 'car' || l.mode === 'none');
     days.set(key, {
       known: d.known,
       inMonth: monthOf(key) === ym,
       am: legs.filter(l => l.k === 's').sort(byTime),
       pm: legs.filter(l => l.k === 'm').sort(byTime),
-      stays: d.stays.map(shown).sort((a, b) => a.room - b.room)
+      stays: items.filter(l => l.mode === 'stay').sort((a, b) => (a.room || 9) - (b.room || 9)),
+      off: items.filter(l => l.mode === 'off').map(legKey)
     });
   });
   return { ym, keys, days };
+}
+
+/* 手で足した行（鍵は「日付|+名前|しるし」） */
+function manualLegs(doc, date) {
+  return Object.entries((doc && doc.legs) || {})
+    .filter(([key, v]) => v && v.manual && key.startsWith(date + '|'))
+    .map(([key, v]) => {
+      const id = key.split('|')[1];
+      return { key, date, id, name: v.name || id.replace(/^\+/, ''), k: v.k === 's' ? 's' : 'm', company: v.mode === 'car', room: 0, note: '', manual: true };
+    });
 }
 
 /* 無の横に出す字：家族はそのまま（母・父…）、他の事業所は「他」、自立は「自立」 */
@@ -262,6 +294,13 @@ export function printPlan(month, { heightMm = 172, maxPt = 8, minPt = 5 } = {}) 
 }
 
 /* ---------- 保存する形 ---------- */
+const MODES = ['car', 'none', 'stay', 'off'];
+function legShape(v) {
+  const out = { mode: MODES.includes(v.mode) ? v.mode : 'car', time: normTime(v.time), place: String(v.place || ''), who: String(v.who || '') };
+  if (v.k === 's' || v.k === 'm') out.k = v.k;
+  if (v.manual) { out.manual = true; out.name = String(v.name || '').slice(0, 12); }
+  return out;
+}
 export function emptyDoc(facilityId, ym) {
   return { schemaVersion: SCHEMA_VERSION, facilityId, month: ym, legs: {}, drivers: {}, names: {} };
 }
@@ -269,7 +308,7 @@ export function normalizeDoc(raw, { facilityId, ym }) {
   const doc = emptyDoc((raw && raw.facilityId) || facilityId, ym);
   Object.entries((raw && raw.legs) || {}).forEach(([key, v]) => {
     if (!v || typeof v !== 'object' || key.split('|').length !== 3) return;
-    doc.legs[key] = { mode: v.mode === 'none' ? 'none' : 'car', time: normTime(v.time), place: String(v.place || ''), who: String(v.who || '') };
+    doc.legs[key] = legShape(v);
   });
   Object.entries((raw && raw.drivers) || {}).forEach(([key, v]) => {
     if (v && typeof v === 'object') doc.drivers[key] = { am: String(v.am || ''), pm: String(v.pm || '') };
@@ -290,7 +329,16 @@ export function docForSave(doc, month) {
   });
   month.days.forEach((day, key) => {
     if (!day.inMonth) return;
-    [...day.am, ...day.pm].forEach(l => { next.legs[legKey(l)] = { mode: l.mode, time: l.time, place: l.mode === 'car' ? l.place : '', who: l.mode === 'none' ? l.who : '' }; });
+    [...day.am, ...day.pm].forEach(l => {
+      const key = legKey(l);
+      const v = { mode: l.mode, time: l.time, place: l.mode === 'car' ? l.place : '', who: l.mode === 'none' ? l.who : '' };
+      if (l.k !== key.split('|')[2] || l.manual) v.k = l.k;          /* 送⇔迎 を変えた行・手で足した行だけ */
+      if (l.manual) { v.manual = true; v.name = l.name; }
+      next.legs[key] = v;
+    });
+    /* 手で 泊 にした行・消した行も、残す（連泊の途中の 泊 は、何もしていなければ書かない） */
+    day.stays.forEach(l => { if (l.saved) next.legs[legKey(l)] = { mode: 'stay', time: '', place: '', who: '' }; });
+    (day.off || []).forEach(key => { next.legs[key] = { mode: 'off', time: '', place: '', who: '' }; });
     const d = doc.drivers[key];
     if (d && (d.am || d.pm)) next.drivers[key] = { am: d.am || '', pm: d.pm || '' };
   });
@@ -331,11 +379,12 @@ export function checkMonth(month, { seats = DEFAULT_SEATS, savedDoc = null } = {
     });
     /* 4. 保存したあとで、利用予定表が変わった */
     if (savedDoc) {
-      const now = new Set([...day.am, ...day.pm].map(legKey));
+      const now = new Set([...day.am, ...day.pm, ...day.stays].map(legKey).concat(day.off || []));
       [...day.am, ...day.pm].forEach(l => { if (!l.saved) out.push({ date, text: `${d} ${label(l)}：利用予定表に新しく入りました。時刻を確かめてください`, keys: [legKey(l)], kind: 'new' }); });
       Object.keys(savedDoc.legs).forEach(key => {
         const [kd, name, k] = key.split('|');
-        if (kd === date && !now.has(key)) out.push({ date, text: `${d} ${name}様（${k === 's' ? '午前' : '午後'}）：利用予定表から消えました`, keys: [], kind: 'gone' });
+        const v = savedDoc.legs[key];
+        if (kd === date && !now.has(key) && !(v && v.manual) && k !== 't') out.push({ date, text: `${d} ${name}様（${k === 's' ? '午前' : '午後'}）：利用予定表から消えました`, keys: [], kind: 'gone' });
       });
     }
   });
