@@ -220,6 +220,8 @@ test('保存先の切りかえ：鍵があれば GitHub、ログインずみな�
   assert.equal(createStore({ token: 't', owner: 'o', repo: 'r' }, { storage: null, fetchImpl, gate }).mode, 'github');
   assert.equal(createStore({}, { storage: null, fetchImpl, gate }).mode, 'gate');
   assert.equal(createStore({}, { storage: null, fetchImpl, gate: null }).mode, 'local');
+  /* ?otameshi=1 のときは、鍵があっても見本を読む（本物が出ないように） */
+  assert.equal(createStore({ token: 't', owner: 'o', repo: 'r' }, { storage: null, fetchImpl, gate, local: true }).mode, 'local');
 });
 
 test('ログインのしるし：期限が切れたら使わない', () => {

@@ -18,6 +18,8 @@ export function createStore(config, options = {}) {
   const storage = options.storage !== undefined ? options.storage : safeLocalStorage();
   const fetchImpl = options.fetchImpl || (typeof fetch === 'function' ? fetch.bind(globalThis) : null);
 
+  /* ?otameshi=1（お試し）と画像づくりは、鍵やログインがあっても、いつも見本（同じ置き場の data/）を読む */
+  if (options.local) return createLocalStore({ storage, fetchImpl, basePath: options.basePath || '' });
   if (isGithubReady(config)) {
     try {
       return createGithubStore({
