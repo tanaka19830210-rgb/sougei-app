@@ -432,7 +432,7 @@ export async function start() {
     app.gate = loadGateSession();
     if (!app.gate) { showLogin(''); return; }
   }
-  app.store = createStore(app.config, { gate: useGate ? { url: GATE.url, session: currentSession } : null });
+  app.store = createStore(app.config, { local: trial, gate: useGate ? { url: GATE.url, session: currentSession } : null });
   const badge = $('modebadge');
   badge.textContent = app.store.mode === 'local' ? 'お試し' : '';
   badge.hidden = app.store.mode !== 'local';
