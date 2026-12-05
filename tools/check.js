@@ -176,6 +176,28 @@ walk(join(ROOT, 'data')).filter(f => /[\\/]weeks[\\/].+\.json$/.test(f)).forEach
   });
 });
 
+/* 利用予定（attendance）と、ショートステイの1か月の表（stay）。お名前・運転手・手で足した人の名前を見る */
+const familyOk = n => allowedFamily.has(String(n || '').trim()) || allowed.has(String(n || '').trim());
+walk(join(ROOT, 'data')).filter(f => /[\\/]attendance[\\/].+\.json$/.test(f)).forEach(file => {
+  const rel = relative(ROOT, file).replace(/\\/g, '/');
+  let json;
+  try { json = JSON.parse(readFileSync(file, 'utf8')); } catch (e) { return; }
+  Object.values(json.days || {}).forEach(list => (Array.isArray(list) ? list : []).forEach(e => {
+    [e && e.name, e && e.family].forEach(n => { checked++; if (n && !familyOk(n)) realNameCheck(n, `${rel} の利用予定`); });
+  }));
+});
+walk(join(ROOT, 'data')).filter(f => /[\\/]stay[\\/].+\.json$/.test(f)).forEach(file => {
+  const rel = relative(ROOT, file).replace(/\\/g, '/');
+  let json;
+  try { json = JSON.parse(readFileSync(file, 'utf8')); } catch (e) { return; }
+  Object.entries(json.legs || {}).forEach(([key, v]) => {
+    const who = String(key.split('|')[1] || '').replace(/^\+/, '');
+    [who, v && v.name].forEach(n => { checked++; if (n && !familyOk(n)) realNameCheck(n, `${rel} の送迎`); });
+  });
+  Object.values(json.drivers || {}).forEach(d => [d && d.am, d && d.pm].forEach(n => { checked++; if (n && !familyOk(n)) realNameCheck(n, `${rel} の運転手`); }));
+  Object.entries(json.names || {}).forEach(([id, n]) => [id, n].forEach(x => { checked++; if (x && !familyOk(x)) realNameCheck(x, `${rel} の表に出す名前`); }));
+});
+
 console.log(`${checked}か所を調べました。`);
 if (problems.length) {
   console.log('');

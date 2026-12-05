@@ -1,0 +1,211 @@
+{
+ "schemaVersion": 1,
+ "facilityId": "yahatagaoka",
+ "weekStart": "2026-11-23",
+ "days": {
+  "1": [],
+  "2": [],
+  "3": [
+   {
+    "name": "木下",
+    "family": "木下",
+    "memo": "迎",
+    "out": false,
+    "ret": true,
+    "room": 1
+   },
+   {
+    "name": "村上",
+    "family": "村上",
+    "memo": "なし",
+    "out": false,
+    "ret": false,
+    "room": 2
+   },
+   {
+    "name": "藤本",
+    "family": "藤本",
+    "memo": "なし",
+    "out": false,
+    "ret": false,
+    "room": 3
+   }
+  ],
+  "4": [
+   {
+    "name": "木下",
+    "family": "木下",
+    "memo": "送",
+    "out": true,
+    "ret": false,
+    "room": 1
+   },
+   {
+    "name": "村上",
+    "family": "村上",
+    "memo": "なし",
+    "out": false,
+    "ret": false,
+    "room": 2
+   },
+   {
+    "name": "藤本",
+    "family": "藤本",
+    "memo": "なし",
+    "out": false,
+    "ret": false,
+    "room": 3
+   },
+   {
+    "name": "岡田",
+    "family": "岡田",
+    "memo": "迎",
+    "out": false,
+    "ret": true,
+    "room": 3
+   },
+   {
+    "name": "佐々木",
+    "family": "佐々木",
+    "memo": "迎",
+    "out": false,
+    "ret": true,
+    "room": 4
+   },
+   {
+    "name": "高橋",
+    "family": "高橋",
+    "memo": "迎",
+    "out": false,
+    "ret": true,
+    "room": 5
+   }
+  ],
+  "5": [
+   {
+    "name": "村上",
+    "family": "村上",
+    "memo": "なし",
+    "out": false,
+    "ret": false,
+    "room": 2
+   },
+   {
+    "name": "岡田",
+    "family": "岡田",
+    "memo": "なし",
+    "out": false,
+    "ret": false,
+    "room": 3
+   },
+   {
+    "name": "佐々木",
+    "family": "佐々木",
+    "memo": "なし",
+    "out": false,
+    "ret": false,
+    "room": 4
+   },
+   {
+    "name": "高橋",
+    "family": "高橋",
+    "memo": "送",
+    "out": true,
+    "ret": false,
+    "room": 5
+   },
+   {
+    "name": "山田",
+    "family": "山田",
+    "memo": "迎",
+    "out": false,
+    "ret": true,
+    "room": 5
+   }
+  ],
+  "6": [
+   {
+    "name": "松本",
+    "family": "松本",
+    "memo": "迎",
+    "out": false,
+    "ret": true,
+    "room": 1
+   },
+   {
+    "name": "井上",
+    "family": "井上",
+    "memo": "迎",
+    "out": false,
+    "ret": true,
+    "room": 2
+   },
+   {
+    "name": "岡田",
+    "family": "岡田",
+    "memo": "なし",
+    "out": false,
+    "ret": false,
+    "room": 3
+   },
+   {
+    "name": "佐々木",
+    "family": "佐々木",
+    "memo": "なし",
+    "out": false,
+    "ret": false,
+    "room": 4
+   },
+   {
+    "name": "山田",
+    "family": "山田",
+    "memo": "なし",
+    "out": false,
+    "ret": false,
+    "room": 5
+   }
+  ],
+  "7": [
+   {
+    "name": "松本",
+    "family": "松本",
+    "memo": "なし",
+    "out": false,
+    "ret": false,
+    "room": 1
+   },
+   {
+    "name": "井上",
+    "family": "井上",
+    "memo": "なし",
+    "out": false,
+    "ret": false,
+    "room": 2
+   },
+   {
+    "name": "岡田",
+    "family": "岡田",
+    "memo": "送",
+    "out": true,
+    "ret": false,
+    "room": 3
+   },
+   {
+    "name": "佐々木",
+    "family": "佐々木",
+    "memo": "送",
+    "out": true,
+    "ret": false,
+    "room": 4
+   },
+   {
+    "name": "山田",
+    "family": "山田",
+    "memo": "なし",
+    "out": false,
+    "ret": false,
+    "room": 5
+   }
+  ]
+ }
+}

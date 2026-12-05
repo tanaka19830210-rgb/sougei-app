@@ -229,3 +229,9 @@ test('配信の下ごしらえ：本物のデータ（data/）からファニー
   assert.ok(html.length > 10000, '中身のあるHTMLになっている');
   assert.match(html, /Noto Sans JP/, '印刷用のフォント指定が入っている');
 });
+
+test('ショートステイ（1か月のカレンダー）は、本文を月で書く', () => {
+  const stay = { id: 'yahatagaoka', name: 'ショートステイ（見本）', view: 'stay' };
+  assert.equal(publishMessageText({ facility: stay, weekStart: '2026-12-01', requestedBy: '' }), '送迎表ができました\nショートステイ（見本）　2026年12月');
+  assert.ok(publishMessageText({ facility: stay, weekStart: '2026-12-01', requestedBy: '田中' }).endsWith('（田中 が確定しました）'));
+});

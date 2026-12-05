@@ -68,6 +68,13 @@ export function withResult(request, { ok, detail, imageBytes, at = new Date() })
 
 /* トークに出る本文（画像といっしょに送る文） */
 export function publishMessageText({ facility, weekStart, requestedBy }) {
+  /* 1か月のカレンダーの事業所（ショートステイ）は、月で書く。weekStart には その月の1日 が入る */
+  if (facility && facility.view === 'stay') {
+    const m = /^(\d{4})-(\d{2})/.exec(String(weekStart || ''));
+    const lines = ['送迎表ができました', `${facility.name}　${m ? `${Number(m[1])}年${Number(m[2])}月` : weekStart}`];
+    if (requestedBy) lines.push(`（${requestedBy} が確定しました）`);
+    return lines.join('\n');
+  }
   const start = dateOfDay(weekStart, 1);
   const end = dateOfDay(weekStart, 6);
   const range = start && end
