@@ -77,6 +77,16 @@ async function handleRequest(repo, store, request, requestFile) {
   if (!facility) {
     throw new Error(`事業所「${request.facilityId}」が data/facilities.json にありません`);
   }
+  /* ショートステイ（1か月のカレンダー）：weekStart は その月の1日。保存した月の表を撮る */
+  if (facility.view === 'stay') {
+    const m = /^(\d{4}-\d{2})-01$/.exec(request.weekStart);
+    if (!m) throw new Error(`月の指定「${request.weekStart}」が読めません（2026-12-01 のような、その月の1日にしてください）`);
+    const monthFile = `data/${facility.id}/stay/${m[1]}-01.json`;
+    if (!(await store.readJson(monthFile))) throw new Error(`${facility.name} の ${m[1]} の送迎表（${monthFile}）が保存されていません`);
+    log(`${facility.name}　${m[1]} の送迎表があります。画像にします`);
+    const { buffer, size } = await renderWeekPng({ appDir: APP_DIR, dataDir: DATA_DIR, facilityId: facility.id, month: m[1], log });
+    return sendImage({ facility, request, weekStart: request.weekStart, buffer, size });
+  }
   const parsed = parseDateKey(request.weekStart);
   if (!parsed) {
     throw new Error(`週の指定「${request.weekStart}」が読めません（2026-08-03 のような形にしてください）`);
@@ -90,6 +100,11 @@ async function handleRequest(repo, store, request, requestFile) {
   log(`${facility.name}　${weekStart} 週の送迎表があります。画像にします`);
 
   const { buffer, size } = await renderWeekPng({ appDir: APP_DIR, dataDir: DATA_DIR, facilityId: facility.id, weekStart, log });
+  return sendImage({ facility, request, weekStart, buffer, size });
+}
+
+/* 画像を置いて、LINE WORKS へ送る（週の表も、1か月のカレンダーも同じ） */
+async function sendImage({ facility, request, weekStart, buffer, size }) {
   const fileName = publishImageName({ facilityId: facility.id, weekStart });
   await mkdir(OUT_DIR, { recursive: true });
   const outFile = join(OUT_DIR, fileName);

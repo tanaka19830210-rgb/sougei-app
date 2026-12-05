@@ -13,6 +13,7 @@ import { GATE, loadGateSession, saveGateSession, clearGateSession } from '../gat
 import { createStore } from '../store/index.js';
 import { callGate } from '../store/gateStore.js';
 import { createRepository } from '../store/repository.js';
+import { createPublishRequest } from '../core/publishRequest.js';
 import { escapeHtml } from '../core/html.js';
 import * as S from './model.js';
 
@@ -137,7 +138,6 @@ function draw() {
   $('cal').style.setProperty('--pfs', plan.fontPt + 'pt');
   $('monthlabel').textContent = S.monthLabel(app.ym);
   $('printhead').textContent = `${app.facility.printTitle || app.facility.name}　${S.monthLabel(app.ym)}`;
-  $('thism').classList.toggle('solid', app.ym === thisMonth());
   $('undo').disabled = !app.undo.length;
   $('save').classList.toggle('dirty', app.dirty);
   $('save').disabled = !app.dirty;
@@ -348,6 +348,34 @@ async function save() {
   }
   rebuild();
 }
+/* ---------- LINE WORKS へ送る ----------
+   週の画面と同じしくみ：データ側に「送ってほしい」という小さなファイルを置く。
+   それを合図に GitHub Actions が、この月のカレンダーを画像（A4よこ）にして送る。
+   ファイル名の日付は「その月の1日」（GAS は 事業所-日付-時刻.json の形だけ通す） */
+async function sendToLineWorks() {
+  if (app.store.mode === 'local') { toast('お試しモードでは送れません', 'warn'); return; }
+  if (app.dirty) {
+    if (!window.confirm('まだ保存していない変更があります。保存してから送りますか？')) return;
+    await save();
+    if (app.dirty) return;
+  }
+  if (!app.savedDoc) { toast('この月は、まだ保存されていません。保存してから送ってください', 'warn'); return; }
+  const name = app.facility.shortName || app.facility.name;
+  if (!window.confirm(`${name}の ${S.monthLabel(app.ym)} の送迎表を、画像にして LINE WORKS へ送ります。よろしいですか？`)) return;
+  const first = `${app.ym}-01`;
+  const request = createPublishRequest({ facility: app.facility, weekStart: first, requestedBy: app.config.editorName || '' });
+  const stamp = request.requestedAt.replace(/[-:]/g, '').replace(/[.].+$/, '');
+  const path = `publish-requests/${app.facility.id}-${first}-${stamp}.json`;
+  try {
+    await app.store.writeJson(path, request, { message: `送迎表 ${name} ${S.monthLabel(app.ym)} を LINE WORKS へ送る` });
+    toast('送る手配をしました。2〜3分で LINE WORKS に届きます');
+  } catch (e) {
+    console.error(e);
+    if (loginAgainIfNeeded(e)) return;
+    toast('送れませんでした：' + (e.message || e), 'error');
+  }
+}
+
 async function leaveOk() {
   return !app.dirty || window.confirm('まだ保存していない変更があります。保存せずに進みますか？');
 }
@@ -396,7 +424,9 @@ function loginAgainIfNeeded(e) {
 export async function start() {
   app.config = loadConfig();
   const params = new URLSearchParams(location.search);
-  const trial = params.get('otameshi') === '1';
+  /* 画像づくり（?render=1&f=<事業所>&m=<YYYY-MM>）は、同じ置き場の data/ をそのまま読む（お試しモードと同じ読み方） */
+  const render = params.get('render') === '1';
+  const trial = params.get('otameshi') === '1' || render;
   const useGate = !!GATE.url && !isGithubReady(app.config) && !trial;
   if (useGate) {
     app.gate = loadGateSession();
@@ -416,7 +446,8 @@ export async function start() {
     return;
   }
   if (!app.facilities.length) { strip('事業所の一覧（data/facilities.json）が読めませんでした。設定を確かめてください。', 'error'); return; }
-  app.facility = app.facilities.find(f => f.id === app.config.facilityId) || app.facilities[0];
+  /* お試し・配信用の撮影では、?f=事業所 で直接開ける（ログインしたときは、見られる事業所だけ） */
+  app.facility = (trial && app.facilities.find(f => f.id === params.get('f'))) ||app.facilities.find(f => f.id === app.config.facilityId) || app.facilities[0];
   /* 1か月の画面を使うのは、設定に view:"stay" と書いてある事業所だけ。ほかは、いつもの週の画面へ */
   if (app.facility.view !== 'stay') { location.replace('index.html' + location.search); return; }
 
@@ -435,7 +466,7 @@ export async function start() {
   const go = async ym => { if (ym !== app.ym && await leaveOk()) openMonth(ym); };
   $('prevm').onclick = () => go(S.shiftMonth(app.ym, -1));
   $('nextm').onclick = () => go(S.shiftMonth(app.ym, 1));
-  $('thism').onclick = () => go(thisMonth());
+  $('lw').onclick = sendToLineWorks;
   $('undo').onclick = () => { if (app.undo.length) { app.doc = app.undo.pop(); app.dirty = true; rebuild(); } };
   $('save').onclick = save;
   $('print').onclick = () => window.print();
@@ -452,4 +483,8 @@ export async function start() {
   window.addEventListener('beforeunload', e => { if (app.dirty) { e.preventDefault(); e.returnValue = ''; } });
 
   await openMonth(/^\d{4}-\d{2}$/.test(params.get('m') || '') ? params.get('m') : thisMonth());
+  if (render) {
+    /* GitHub Actions が、印刷と同じ見た目（A4よこ）を撮る合図 */
+    document.body.dataset.render = app.savedDoc ? 'ready' : `error:${S.monthLabel(app.ym)}の送迎表は保存されていません`;
+  }
 }

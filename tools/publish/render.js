@@ -53,7 +53,8 @@ export function startServer({ appDir, dataDir }) {
   return new Promise(ok => server.listen(0, '127.0.0.1', () => ok({ server, port: server.address().port })));
 }
 
-export async function renderWeekPng({ appDir, dataDir, facilityId, weekStart, deviceScaleFactor = 2, timeoutMs = 60000, log = () => {} }) {
+/* month（YYYY-MM）を渡すと、ショートステイの1か月のカレンダー（stay.html）を撮る */
+export async function renderWeekPng({ appDir, dataDir, facilityId, weekStart, month = '', deviceScaleFactor = 2, timeoutMs = 60000, log = () => {} }) {
   const { chromium } = await import('playwright');
   const { server, port } = await startServer({ appDir, dataDir });
   const browser = await chromium.launch({ args: ['--font-render-hinting=none'] });
@@ -62,7 +63,9 @@ export async function renderWeekPng({ appDir, dataDir, facilityId, weekStart, de
     const problems = [];
     page.on('pageerror', e => problems.push(String(e && e.message || e)));
     await page.emulateMedia({ media: 'print' });
-    const url = `http://127.0.0.1:${port}/index.html?render=1&f=${encodeURIComponent(facilityId)}&w=${encodeURIComponent(weekStart)}`;
+    const url = month
+      ? `http://127.0.0.1:${port}/stay.html?render=1&f=${encodeURIComponent(facilityId)}&m=${encodeURIComponent(month)}`
+      : `http://127.0.0.1:${port}/index.html?render=1&f=${encodeURIComponent(facilityId)}&w=${encodeURIComponent(weekStart)}`;
     await page.goto(url, { waitUntil: 'load' });
     try {
       await page.waitForFunction(() => document.body.dataset.render, null, { timeout: timeoutMs });
