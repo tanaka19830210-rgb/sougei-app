@@ -1,0 +1,151 @@
+/* ショートステイの1か月の送迎表：利用予定 → 送・迎・無・泊、いつもの値、注意、保存の形 */
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as S from '../js/stay/model.js';
+
+const e = (name, memo, room = 1) => ({ name, family: name, memo, out: memo.includes('送'), ret: memo.includes('迎'), room });
+/* 12/7（月）の週：木〜土に 井上（迎→泊→送）と 山田（ずっと「なし」）が泊まる */
+const WEEK = {
+  weekStart: '2026-12-07',
+  days: {
+    1: [], 2: [], 3: [],
+    4: [e('井上', '迎', 1), e('山田', 'なし', 2)],
+    5: [e('井上', 'なし', 1), e('山田', 'なし', 2)],
+    6: [e('井上', '送', 1), e('山田', 'なし', 2)],
+    7: []
+  }
+};
+
+test('日付：カレンダーは月曜はじまり。読む週は前後1週ずつ多い', () => {
+  const days = S.monthGrid('2026-12');
+  assert.equal(days[0], '2026-11-30');
+  assert.equal(days[days.length - 1], '2027-01-03');
+  assert.equal(days.length, 35);
+  const weeks = S.weeksToRead('2026-12');
+  assert.equal(weeks[0], '2026-11-23');
+  assert.equal(weeks[weeks.length - 1], '2027-01-04');
+  assert.equal(S.monthGrid('2027-05').length, 42, '6週になる月もある');
+  assert.equal(S.shiftMonth('2026-12', 1), '2027-01');
+});
+
+test('利用予定から、来る日（迎・無）・帰る日（送・無）・連泊の途中（泊）を決める', () => {
+  const att = S.mergeAttendance([WEEK]);
+  const days = S.deriveDays(att, ['2026-12-09', '2026-12-10', '2026-12-11', '2026-12-12']);
+  assert.equal(days.get('2026-12-09').legs.length, 0);
+  const thu = days.get('2026-12-10');
+  assert.deepEqual(thu.legs.map(l => [l.name, l.k, l.company]), [['井上', 'm', true], ['山田', 'm', false]], '予定表が「なし」の来る日は、当社は迎えない');
+  assert.equal(thu.stays.length, 0);
+  const fri = days.get('2026-12-11');
+  assert.deepEqual(fri.stays.map(s => s.name), ['井上', '山田'], '2泊3日の2日目は 泊');
+  assert.equal(fri.legs.length, 0);
+  const sat = days.get('2026-12-12');
+  assert.deepEqual(sat.legs.map(l => [l.name, l.k, l.company]), [['井上', 's', true], ['山田', 's', false]]);
+});
+
+test('前後の日がまだ読めていないときは、来る日・帰る日と決めつけない', () => {
+  const att = S.mergeAttendance([{ weekStart: '2026-12-07', days: { 1: [e('山田', 'なし')], 2: [e('山田', 'なし')], 3: [], 4: [], 5: [], 6: [], 7: [e('井上', 'なし')] } }]);
+  const days = S.deriveDays(att, ['2026-12-06', '2026-12-07', '2026-12-08', '2026-12-13']);
+  assert.equal(days.get('2026-12-06').known, false, 'ファイルが無い日は「まだ読めていない」');
+  assert.deepEqual(days.get('2026-12-07').stays.map(s => s.name), ['山田'], '前の日が分からないので、泊として出す');
+  assert.deepEqual(days.get('2026-12-08').legs.map(l => l.k), ['s'], '次の日にいないので、帰る日');
+  assert.deepEqual(days.get('2026-12-13').legs.map(l => l.k), ['m'], '前の日にいないので来る日。次の日は分からないので、帰る日とはしない');
+  const missing = S.mergeAttendance([{ weekStart: '2026-12-28', missing: ['2027-01-01'], days: { 1: [], 2: [], 3: [], 4: [], 5: [], 6: [], 7: [] } }]);
+  assert.equal(missing.has('2027-01-01'), false, '来月のシートがまだ無い日は、読めていない日');
+  assert.equal(missing.has('2026-12-31'), true);
+});
+
+test('いつもの値：前の送迎表（車の表と連絡らん）と、保存した月の表から数える', () => {
+  const usual = S.createUsual();
+  S.addUsualFromWeek(usual, { days: { 4: { notes: ['山田   父対応   16:00', '小林様　自分で　9:10', '岡田 ホームA 15:35'],
+    trips: { v1: { out: { driver: '森本', rows: [{ name: '井上', place: 'ホームA', time: '08:50' }] }, ret: { driver: '川口', rows: [{ name: '井上', place: '', time: '15:30' }] } } } } } });
+  const leg = k => ({ date: '2026-12-10', name: '井上', k });
+  assert.deepEqual(S.usualOf(usual, leg('s'), 'car', 'place'), ['ホームA']);
+  assert.deepEqual(S.usualOf(usual, leg('m'), 'car', 'place'), ['自宅'], '場所が空なら自宅');
+  assert.deepEqual(S.usualOf(usual, leg('m'), 'car', 'time'), ['15:30']);
+  assert.deepEqual(S.usualOf(usual, { name: '山田', k: 'm' }, 'none', 'who'), ['父']);
+  assert.deepEqual(S.usualOf(usual, { name: '小林', k: 's' }, 'none', 'who'), ['自立'], '午前の時刻なら帰る日');
+  assert.deepEqual(S.usualOf(usual, { name: '岡田', k: 'm' }, 'none', 'who'), ['他：ホームA']);
+  assert.deepEqual(S.allDrivers(usual).sort(), ['川口', '森本']);
+  assert.equal(S.whoShort('他：ホームA'), '他');
+  assert.equal(S.whoShort('母'), '母');
+  assert.equal(S.readOldNote('山田様休み'), null);
+  assert.equal(S.timeFromNote('9時迎え', 's'), '9:00');
+  assert.equal(S.timeFromNote('7:30迎え', 's'), '7:30');
+  assert.equal(S.timeFromNote('9時迎え', 'm'), '', '午後の行に、午前の時刻は入れない');
+  assert.equal(S.timeFromNote('1便', 's'), '');
+
+  /* 保存していなければ いつもの値、保存してあればそれ */
+  const att = S.mergeAttendance([WEEK]);
+  const doc = S.emptyDoc('yahatagaoka', '2026-12');
+  let month = S.buildMonth({ ym: '2026-12', attendance: att, doc, usual });
+  const thu = month.days.get('2026-12-10');
+  assert.deepEqual(thu.pm.map(l => [l.name, l.mode, l.time, l.place, l.who]), [['井上', 'car', '15:30', '自宅', ''], ['山田', 'none', '16:00', '', '父']]);
+  doc.legs['2026-12-10|井上|m'] = { mode: 'none', time: '17:00', place: '', who: '母' };
+  month = S.buildMonth({ ym: '2026-12', attendance: att, doc, usual });
+  assert.deepEqual(month.days.get('2026-12-10').pm.map(l => [l.name, l.mode, l.time, l.who]), [['山田', 'none', '16:00', '父'], ['井上', 'none', '17:00', '母']], '時刻順にならぶ');
+  assert.equal(month.days.get('2026-11-30').inMonth, false);
+});
+
+test('保存する形：見えている行をぜんぶ写す。利用予定から消えた人の行は捨てる', () => {
+  const att = S.mergeAttendance([WEEK]);
+  const usual = S.createUsual();
+  const doc = S.normalizeDoc({ legs: { '2026-12-10|井上|m': { mode: 'car', time: '15:30', place: 'ホームA' }, '2026-12-10|高橋|m': { mode: 'car', time: '15:00', place: '自宅' }, '2026-12-25|高橋|m': { mode: 'car', time: '15:00', place: '自宅' }, 'こわれた': 1 },
+    drivers: { '2026-12-10': { am: '', pm: '川口' }, '2026-12-11': { am: '', pm: '' } } }, { facilityId: 'yahatagaoka', ym: '2026-12' });
+  assert.equal(Object.keys(doc.legs).length, 3);
+  const month = S.buildMonth({ ym: '2026-12', attendance: att, doc, usual });
+  const out = S.docForSave(doc, month);
+  assert.deepEqual(Object.keys(out.legs).sort(), ['2026-12-10|井上|m', '2026-12-10|山田|m', '2026-12-12|井上|s', '2026-12-12|山田|s', '2026-12-25|高橋|m'].sort(), 'まだ読めていない日（12/25）の行は残す');
+  assert.deepEqual(out.legs['2026-12-10|山田|m'], { mode: 'none', time: '', place: '', who: '' });
+  assert.deepEqual(out.drivers, { '2026-12-10': { am: '', pm: '川口' } });
+  assert.equal(out.month, '2026-12');
+});
+
+test('表に出す名前：名字が分からない人は、画面で直せる。行の鍵は予定表のお名前のまま', () => {
+  const full = { name: '井上太郎', family: '井上太郎', memo: '迎', out: false, ret: true, room: 1 };
+  const att = S.mergeAttendance([{ weekStart: '2026-12-07', days: { 1: [], 2: [], 3: [], 4: [full], 5: [{ ...full, memo: 'なし', ret: false }], 6: [], 7: [] } }]);
+  const usual = S.createUsual();
+  S.addUsualFromWeek(usual, { days: { 4: { trips: { v1: { ret: { rows: [{ name: '井上', place: 'ホームA', time: '15:30' }] } } } } } });
+  const doc = S.normalizeDoc({ names: { '井上太郎': ' 井上 ', 'x': 5 } }, { facilityId: 'yahatagaoka', ym: '2026-12' });
+  assert.deepEqual(doc.names, { '井上太郎': '井上' });
+  const month = S.buildMonth({ ym: '2026-12', attendance: att, doc, usual });
+  const leg = month.days.get('2026-12-10').pm[0];
+  assert.deepEqual([leg.name, leg.place, leg.time], ['井上', 'ホームA', '15:30'], '直した名前で、前の送迎表のいつもの値を引く');
+  assert.equal(S.legKey(leg), '2026-12-10|井上太郎|m');
+  const out = S.docForSave(doc, month);
+  assert.deepEqual(out.names, { '井上太郎': '井上' });
+  const next = S.createUsual();
+  S.addUsualFromDoc(next, out);
+  assert.deepEqual(S.usualOf(next, { id: '井上太郎', name: '井上', k: 'm' }, 'car', 'place'), ['ホームA'], '保存した月の表からも引ける');
+});
+
+test('注意：定員・同じ時刻に別の場所・部屋の入れかわり・利用予定の変わり', () => {
+  const day = list => ({ weekStart: '2026-12-07', days: { 1: [], 2: list, 3: [], 4: [], 5: [], 6: [], 7: [] } });
+  /* 火曜（12/8）に5人が来る（迎）。うち1人は、午前に出る人と同じ部屋 */
+  const prev = { weekStart: '2026-11-30', days: { 1: [], 2: [], 3: [], 4: [], 5: [], 6: [], 7: [] } };
+  const att = S.mergeAttendance([prev, { weekStart: '2026-12-07', days: {
+    1: [e('岡田', 'なし', 3)],
+    2: [e('岡田', '送', 3), e('井上', '迎', 1), e('山田', '迎', 2), e('小林', '迎', 3), e('高橋', '迎', 4), e('藤井', '迎', 5)],
+    3: [], 4: [], 5: [], 6: [], 7: [] } }]);
+  const doc = S.emptyDoc('yahatagaoka', '2026-12');
+  const set = (name, k, v) => { doc.legs[`2026-12-08|${name}|${k}`] = { mode: 'car', place: '自宅', who: '', ...v }; };
+  set('岡田', 's', { time: '15:40' });
+  set('井上', 'm', { time: '15:30', place: 'ホームA' });
+  set('山田', 'm', { time: '15:30', place: 'ホームB' });
+  set('小林', 'm', { time: '15:35' });
+  set('高橋', 'm', { time: '16:00' });
+  const month = S.buildMonth({ ym: '2026-12', attendance: att, doc, usual: S.createUsual() });
+  const texts = S.checkMonth(month, { seats: 4 }).map(w => w.text);
+  assert.ok(texts.some(t => t.includes('12/8 午後：送迎車に5人（定員4人）')), texts.join('\n'));
+  assert.ok(texts.some(t => t.includes('15:30：同じ時刻に別の場所') && t.includes('ホームA・ホームB')));
+  assert.ok(texts.some(t => t.includes('部屋3：岡田様が出る（15:40）前に、小林様が着きます（15:35）')));
+  assert.ok(texts.some(t => /時刻がまだ入っていない行が \d+ あります/.test(t)), '時刻なしの行は、まとめて1つの注意にする');
+  assert.ok(!texts.some(t => t.includes('新しく入りました')), '一度も保存していなければ、変わりは知らせない');
+
+  /* 保存したあとで、予定表に 藤井 が足され、12/8 の 木下 が消えた */
+  const saved = S.normalizeDoc({ legs: { ...doc.legs, '2026-12-08|木下|m': { mode: 'car', time: '15:00', place: '自宅' } } }, { facilityId: 'yahatagaoka', ym: '2026-12' });
+  const changed = S.checkMonth(S.buildMonth({ ym: '2026-12', attendance: att, doc: saved, usual: S.createUsual() }), { seats: 9, savedDoc: saved });
+  assert.ok(changed.some(w => w.kind === 'new' && w.text.includes('藤井様（迎）')));
+  assert.ok(changed.some(w => w.kind === 'gone' && w.text.includes('木下様（午後）')));
+  assert.ok(!changed.some(w => w.text.includes('定員')));
+});

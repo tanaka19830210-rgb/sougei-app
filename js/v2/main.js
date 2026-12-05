@@ -734,6 +734,8 @@ export async function start() {
   if (!app.facilities.length) { strip('事業所の一覧（data/facilities.json）が読めませんでした。設定を確かめてください。', 'error'); return; }
   app.facility = app.facilities.find(f => f.id === (render ? params.get('f') : app.config.facilityId)) || (render ? null : app.facilities[0]);
   if (!app.facility) { document.body.dataset.render = 'error:事業所が見つかりません'; return; }
+  /* ショートステイ（設定に view:"stay"）は、1か月の画面（stay.html）で作る。画像づくり（?render=1）は、これまでどおりこの画面 */
+  if (!render && app.facility.view === 'stay') { location.replace('stay.html' + location.search); return; }
   M.useFacility(app.facility);
   $('facility').innerHTML = app.facilities.map(f => `<option value="${escapeHtml(f.id)}">${escapeHtml(f.shortName || f.name)}</option>`).join('');
   $('facility').value = app.facility.id;
@@ -746,6 +748,7 @@ export async function start() {
     app.facility = app.facilities.find(f => f.id === $('facility').value);
     M.useFacility(app.facility);
     try { app.config = saveConfig({ ...app.config, facilityId: app.facility.id }); } catch (e) { /* 覚えられなくても動く */ }
+    if (app.facility.view === 'stay') { app.dirty = false; location.href = 'stay.html' + location.search; return; }
     openWeek(app.weekKey);
   };
   $('prev').onclick = async () => { if (app.weekKey !== thisWeek() && await leaveOk()) openWeek(thisWeek()); };

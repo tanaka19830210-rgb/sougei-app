@@ -1,0 +1,63 @@
+/* ============================================================
+   ショートステイ（八幡が丘）の1か月の送迎表
+   上の帯・入力らん・ログインの見た目は v2.css をそのまま使う。
+   ここは、カレンダーと印刷（A4よこ1枚）だけ。
+   ============================================================ */
+body.stay{-webkit-user-select:auto;user-select:auto;}
+body.stay #stage{padding:6px 8px 20px;}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:#555;margin:2px 2px 6px;}
+.legend span{display:inline-flex;align-items:center;gap:4px;white-space:nowrap;}
+i.mk{font-style:normal;font-size:.85em;font-weight:700;border-radius:3px;padding:0 .3em;color:#fff;flex:none;line-height:1.35;}
+i.mk.s{background:#3f7fc0;}
+i.mk.m{background:#e08a00;}
+i.mk.n{background:#7b7b7b;}
+i.mk.t{background:#efe7d2;color:#6d6044;}
+
+#cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border:1px solid #888;background:#fff;font-size:13px;}
+#cal .ch{background:#eee;text-align:center;font-weight:700;border-bottom:1px solid #888;border-right:1px solid #bbb;padding:2px 0;}
+#cal .ch.sat{color:#2c63a8;}#cal .ch.sun{color:#c0392b;}
+#cal .ch:nth-child(7){border-right:0;}
+.pc{border-right:1px solid #bbb;border-bottom:1px solid #bbb;padding:3px 5px 6px;min-height:8.5em;overflow:hidden;}
+.pc:nth-child(7n){border-right:0;}
+.pc.off{background:#f3f3f3;color:#aaa;}
+.pc.today{background:#f5faf2;}
+.pc .d{display:flex;align-items:baseline;gap:6px;font-weight:700;border-bottom:1px dotted #ccc;margin-bottom:2px;}
+.pc .d .dv{font-weight:400;font-size:.9em;color:#444;cursor:pointer;border-radius:4px;padding:1px 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.pc .d .dv.none{color:#bbb;}
+.pc .d .wm{margin-left:auto;font-size:.85em;}
+.mn{display:flex;align-items:center;gap:4px;line-height:1.5;white-space:nowrap;overflow:hidden;cursor:pointer;border-radius:4px;padding:1px 2px;}
+.mn .nm{font-weight:700;flex:none;}
+.mn b{font-weight:400;font-variant-numeric:tabular-nums;flex:none;}
+.mn b.none{color:#c0392b;}
+.mn .pl{color:#555;overflow:hidden;text-overflow:ellipsis;}
+.mn .wh{font-size:.9em;font-weight:700;color:#555;background:#ececec;border-radius:3px;padding:0 .3em;flex:none;}
+.mn.st{color:#8a7d5c;cursor:default;}
+.mn.warn{background:#fff3c4;box-shadow:inset 0 0 0 1px #e0b400;}
+.pc .gap{height:.75em;}
+.pc .unknown{color:#aaa;font-size:.9em;margin-top:4px;}
+@media (hover:hover){.mn:not(.st):hover,.pc .d .dv:hover{background:#eef6e9;}}
+
+/* 入力らんの選ぶボタン（v2.css の .quick を少し大きく） */
+.sheet .quick button{font-size:16px;padding:9px 14px;min-height:44px;position:relative;}
+.sheet .quick button .us{position:absolute;top:-9px;right:-4px;font-size:10px;background:#2e9a3a;color:#fff;border-radius:6px;padding:0 5px;line-height:1.5;}
+.sheet .quick button.typ{border-style:dashed;color:#666;background:#fff;}
+.sheet .quick button.typ.on{color:#fff;}
+.sheet .typed{display:none;margin-top:6px;}
+.sheet .typed.on{display:block;}
+.sheet select.timepick{font:inherit;font-size:18px;padding:9px 10px;border:2px solid var(--line);border-radius:10px;background:#fff;margin-top:6px;}
+.sheet .sub{margin:-6px 0 4px;color:var(--sub);font-size:14px;}
+
+/* ---------- 印刷：A4よこ1枚 ---------- */
+@page{size:A4 landscape;margin:8mm;}
+@media print{
+  body.stay #stage{padding:0;}
+  .legend{font-size:7.5pt;margin:0 0 1.5mm;}
+  #cal{font-size:8pt;height:172mm;grid-template-rows:auto repeat(var(--rows,5),minmax(0,1fr));}
+  .pc{min-height:0;padding:.5mm 1mm;}
+  .pc.today{background:#fff;}
+  .mn{line-height:1.3;padding:0;}
+  /* 注意の黄色いわくは、印刷には出さない */
+  .mn.warn{background:none;box-shadow:none;}
+  .pc .d .wm,.pc .d .dv.none{display:none;}
+  .mn b.none{color:inherit;}
+}

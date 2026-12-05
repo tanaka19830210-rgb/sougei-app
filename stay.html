@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>送迎表（1か月）</title>
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/v2.css">
+<link rel="stylesheet" href="css/stay.css">
+</head>
+<body class="stay">
+
+<div class="bar">
+  <select id="facility" aria-label="事業所"></select>
+  <button class="tb" id="prevm" type="button" aria-label="前の月">◀</button>
+  <div class="week" id="monthlabel"></div>
+  <button class="tb" id="nextm" type="button" aria-label="次の月">▶</button>
+  <button class="tb" id="thism" type="button">今月</button>
+  <span class="badge" id="modebadge"></span>
+  <div class="grow"></div>
+  <button class="tb" id="warn" type="button" hidden></button>
+  <button class="tb" id="undo" type="button" disabled>戻す</button>
+  <button class="tb solid" id="save" type="button">保存する</button>
+  <button class="tb" id="print" type="button">印刷</button>
+</div>
+
+<div class="strip hide" id="strip"></div>
+
+<div id="stage">
+  <div class="printhead" id="printhead"></div>
+  <div class="legend" id="legend">
+    <span><i class="mk s">送</i>午前・当社の車</span>
+    <span><i class="mk m">迎</i>午後・当社の車</span>
+    <span><i class="mk n">無</i>当社は送迎しない（母・父・他・自立）</span>
+    <span><i class="mk t">泊</i>連泊の途中</span>
+    <span>日付の横＝運転手（午前／午後）</span>
+  </div>
+  <div id="cal"></div>
+</div>
+
+<div class="shade" id="shade"><div class="sheet" id="sheet"></div></div>
+<div id="toast"></div>
+
+<div id="login" hidden>
+  <div class="logincard">
+    <h1>送迎表</h1>
+    <p>事業所の Google アカウントでログインしてください。</p>
+    <div id="gbutton"></div>
+    <p class="loginerr" id="loginerr"></p>
+    <a href="?otameshi=1">ログインせずに、見本のデータで試す</a>
+  </div>
+</div>
+
+<script type="module">
+  import { start } from './js/stay/main.js';
+  start();
+</script>
+</body>
+</html>
