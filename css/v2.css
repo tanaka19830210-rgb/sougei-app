@@ -21,6 +21,8 @@ input,textarea{-webkit-user-select:text;user-select:text;}
 .tb.solid{background:#fff;color:var(--green-dark);font-weight:700;}
 .tb.ai{background:#fff7e6;color:#8a5a00;font-weight:700;}
 .tb.dirty{background:var(--orange);color:#fff;}
+/* 印刷は指で押しやすく（要望の窓 #1、2026-12-19） */
+.tb#print{font-size:16px;font-weight:700;padding:0 18px;min-width:76px;min-height:44px;background:rgba(255,255,255,.28);}
 #save:disabled{background:rgba(255,255,255,.28);color:#fff;opacity:.55;cursor:default;}
 .badge[hidden]{display:none;}
 .tb svg{width:18px;height:18px;fill:currentColor;flex:none;}
