@@ -98,6 +98,12 @@ input,textarea{-webkit-user-select:text;user-select:text;}
 /* 利用予定から足した人・場所を直した人 */
 .chip.planned{box-shadow:0 0 0 .14em #2e9a3a inset;border-color:#2e9a3a;}
 .strip i.planned{border:2px solid #2e9a3a;background:#fff;}
+/* 札のわくの意味（札を押した画面と「注意」） */
+.waku{margin:.45em 0;line-height:1.7;}
+.waku i{font-style:normal;display:inline-block;padding:0 .5em;margin-right:.5em;border-radius:.3em;background:#fff;border:2px solid #2f6fd0;}
+.waku i.planned{border-color:#2e9a3a;}
+.waku i.onlyLast{border-color:#c98a00;border-style:dashed;}
+.wakulist{margin-top:.9em;padding-top:.7em;border-top:1px solid #ddd;}
 .quick button.planned{background:#e3f5e1;border-color:#2e9a3a;font-weight:700;}
 /* 下書きのしるしは、背景色（迎え・送りの色）とまぎれないよう、わくで示す */
 /* 空いている枠（枠の数＝その車の最大人数） */
