@@ -81,6 +81,15 @@ function openSheet(html, { middle = false } = {}) {
 function closeSheet() { $('shade').className = 'shade'; $('sheet').innerHTML = ''; }
 
 /* ---------- 描きなおす ---------- */
+/* 札のわくの意味。札を押したとき（1人分）と、「注意」のいちばん下（まとめて）に出す */
+const WAKU = {
+  restored: { name: '青わく', mean: '先週お休みだったので、戻した人', tap: '先週お休みだったので、アプリが戻しました。今週もお休みなら「はずす」を押してください。' },
+  planned: { name: '緑わく', mean: '利用予定で足した人・場所を直した人', tap: '利用予定に合わせて、アプリが足したか、乗る場所を直しました。' },
+  onlyLast: { name: '点線わく', mean: '先週だけ乗っていた人', tap: '先週だけ乗っていた方です。今週は乗らないなら「はずす」を押してください。' }
+};
+const wakuTapHtml = flag => (WAKU[flag] ? `<p class="waku"><i class="${flag}">${WAKU[flag].name}</i>${WAKU[flag].tap}</p>` : '');
+const wakuListHtml = () => `<div class="wakulist"><b>札のわくの意味</b>${Object.keys(WAKU).map(k => `<p class="waku"><i class="${k}">${WAKU[k].name}</i>${WAKU[k].mean}</p>`).join('')}</div>`;
+
 function draw() {
   const showing = app.preview ? app.preview.week : app.week;
   const warnings = [...M.checkWeek(showing, app.roster), ...checkAttendance(showing, app.attendance)];
@@ -102,7 +111,7 @@ function draw() {
   w.textContent = `⚠ 注意 ${shown.length}`;
   $('rules').textContent = `送迎ルール ${app.rules.length}`;
   w.onclick = () => {
-    const sheet = openSheet(`<h3>注意するところ（${shown.length}）</h3><ul class="warnlist">${shown.map(x => `<li>${escapeHtml(x.text)}</li>`).join('')}</ul><div class="row">${shown.some(x => x.kind) ? '<button class="btn2" data-fit type="button">利用予定に合わせて直す</button>' : ''}<div class="grow"></div><button class="btn2" data-close>とじる</button></div>`, { middle: true });
+    const sheet = openSheet(`<h3>注意するところ（${shown.length}）</h3><ul class="warnlist">${shown.map(x => `<li>${escapeHtml(x.text)}</li>`).join('')}</ul>${wakuListHtml()}<div class="row">${shown.some(x => x.kind) ? '<button class="btn2" data-fit type="button">利用予定に合わせて直す</button>' : ''}<div class="grow"></div><button class="btn2" data-close>とじる</button></div>`, { middle: true });
     sheet.querySelector('[data-close]').onclick = closeSheet;
     const fitBtn = sheet.querySelector('[data-fit]');
     if (fitBtn) fitBtn.onclick = () => { closeSheet(); fitToAttendance(); };
@@ -292,6 +301,7 @@ function riderSheet(pos, isNew) {
   const places = [...new Set([...(person ? person.places : []), '自宅', ...app.roster.people.flatMap(p => p.places)])].filter(Boolean).slice(0, 10);
   const sheet = openSheet(`
     <h3>${M.DAY_NAMES[pos.day]}曜・${escapeHtml(van.name)}・${M.LEG_NAMES[pos.leg]}${isNew ? ' に人を足す' : ''}</h3>
+    ${isNew ? '' : wakuTapHtml(row.flag)}
     <label>利用者名</label>
     <input type="text" id="f-name" value="${escapeHtml(row.name)}" autocomplete="off">
     <div class="quick people">${people.map(p => `<button type="button" data-person="${escapeHtml(p.name)}" class="${p.riding ? 'riding' : p.planned ? 'planned' : ''}">${escapeHtml(p.name)}</button>`).join('')}</div>
