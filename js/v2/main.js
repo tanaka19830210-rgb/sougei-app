@@ -134,16 +134,24 @@ async function loadHistory() {
     .filter(w => w && w.vans.length && M.DAY_NUMBERS.some(d => M.dayCounts(w, d).all));
 }
 
+function namesWords(list) {
+  const uniq = [...new Set(list.map(x => x.name))];
+  return uniq.slice(0, 8).map(n => escapeHtml(n) + '様').join('・') + (uniq.length > 8 ? ' ほか' : '');
+}
+
+function unplacedWords(r) {
+  if (!r.unplaced.length) return '';
+  return `<b style="color:#a3261b">乗せる車が決まらない人：${namesWords(r.unplaced)}</b>（「⚠ 注意」に出ています）`;
+}
+
 /* 利用予定に合わせた結果を、上の帯に出す言葉にする */
 function attendanceWords(r) {
   if (!r || !r.used) return '';
-  const uniq = list => [...new Set(list.map(x => x.name))];
-  const names = list => uniq(list).slice(0, 8).map(n => escapeHtml(n) + '様').join('・') + (uniq(list).length > 8 ? ' ほか' : '');
   /* 読みやすいよう、わくの説明ごとに行を分ける */
   const lines = [`<b>利用予定（${escapeHtml(readAtLabel())}）に合わせました。</b>`];
-  if (r.added.length || r.moved.length) lines.push(`<i class="planned">緑わく</i>＝足した人・場所を直した人（${names([...r.added, ...r.moved])}）`);
-  if (r.removed.length) lines.push(`はずした人：${names(r.removed)}`);
-  if (r.unplaced.length) lines.push(`<b style="color:#a3261b">乗せる車が決まらない人：${names(r.unplaced)}</b>（「⚠ 注意」に出ています）`);
+  if (r.added.length || r.moved.length) lines.push(`<i class="planned">緑わく</i>＝足した人・場所を直した人（${namesWords([...r.added, ...r.moved])}）`);
+  if (r.removed.length) lines.push(`はずした人：${namesWords(r.removed)}`);
+  if (r.unplaced.length) lines.push(unplacedWords(r));
   return lines.join('<br>');
 }
 
@@ -161,16 +169,12 @@ function fitToAttendance() {
   strip(attendanceWords(r) || '利用予定と合っています。');
 }
 
+/* 下書きを作ったときのお知らせ。ふだんは何も出さない（田中さんの希望、2026-12-20）。
+   手を打たないといけないとき（表が空・乗せる車が決まらない人がいる）だけ出す */
 function draftStrip(summary, fitted) {
   if (!summary.copiedFrom) return strip('これまでの表がまだ無いので、空の表です。「⋯」から車を足して、人を入れてください。', 'warn');
-  const names = list => [...new Set(list.map(x => x.name))].slice(0, 8).map(n => escapeHtml(n) + '様').join('・') + (new Set(list.map(x => x.name)).size > 8 ? ' ほか' : '');
-  const lines = [`<b>${weekLongLabel(summary.copiedFrom, lastDay())}</b> の表をもとに下書きを作りました。`];
-  if (summary.restored.length) lines.push(`<i class="restored">青わく</i>＝先週お休みだったので戻した人（${names(summary.restored)}）`);
-  if (summary.onlyLast.length) lines.push(`<i class="onlyLast">点線わく</i>＝先週だけ乗っていた人（${names(summary.onlyLast)}）`);
-  const words = attendanceWords(fitted);
-  if (words) lines.push(words);
-  lines.push('今週の事情は「AIに伝える」でどうぞ。');
-  strip(lines.join('<br>'));
+  const unplaced = fitted && fitted.used ? unplacedWords(fitted) : '';
+  strip(unplaced);
 }
 
 async function openWeek(key) {
