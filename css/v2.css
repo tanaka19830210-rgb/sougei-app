@@ -87,6 +87,9 @@ input,textarea{-webkit-user-select:text;user-select:text;}
 .cell.ret .drv i{background:#3f7fc0;}
 .drv span{font-weight:700;color:#4a4a4a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .drv span.none{font-weight:400;color:#b5b0a6;}
+/* 運転手の注意（同じ人が2台・お休みの人）。名前を赤い札にする */
+.drv span.bad{color:#fff;background:#d0201a;border-radius:.3em;padding:0 .35em;}
+.drv span.bad::before{content:"⚠ ";}
 .drv .add{margin-left:auto;text-decoration:none;color:#9aa0a6;font-weight:700;padding:0 .5em;font-size:1.15em;line-height:1;}
 
 .chip{display:flex;align-items:baseline;gap:.3em;padding:0 .3em 0 .35em;margin-top:1px;border-radius:.3em;background:#fff;
@@ -201,6 +204,8 @@ select.timepick{width:100%;font:inherit;font-size:20px;padding:10px 12px;border:
   /* 注意の黄色いわくは、印刷と LINE WORKS の画像には出さない */
   .chip.warn{border-color:#bbb;box-shadow:none;}
   .cell.warn .drv i{background:#e08a00;}
+  .drv span.bad{color:#4a4a4a;background:none;padding:0;}
+  .drv span.bad::before{content:none;}
   .cell.ret.warn .drv i{background:#3f7fc0;}
   *{-webkit-print-color-adjust:exact;print-color-adjust:exact;}
   .printhead{display:block !important;font-weight:700;font-size:13pt;margin:0 0 2mm;}
