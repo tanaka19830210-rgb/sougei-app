@@ -338,10 +338,58 @@ export function applyOps(source, ops) {
   return { week, changes, problems, rules };
 }
 
+/* ---------- 運転手らんの読みかた ---------- */
+/* 運転手らんは「山田」「山田(佐々木)」「山田、佐々木」のように書かれる。
+   かっこの外＝運転する人（main）、かっこの中＝いっしょに乗る人など（sub）に分ける */
+export function driverNames(text) {
+  const main = [], sub = [];
+  const s = String(text == null ? '' : text).normalize('NFKC');
+  const split = (part, into) => part.split(/[\s、,，・\/]+/).map(personKey).filter(Boolean).forEach(n => { if (!into.includes(n)) into.push(n); });
+  split(s.replace(/\([^)]*\)?/g, ' '), main);
+  (s.match(/\(([^)]*)\)?/g) || []).forEach(m => split(m.replace(/[()]/g, ''), sub));
+  return { main, sub: sub.filter(n => !main.includes(n)) };
+}
+
+/* 連絡らんの「○○さん休み」から、1日お休みの職員の名前を取りだす。
+   「○○さんPM休み」「○○さんAM休み」（半日）と、「○○様休み」（利用者）は取らない */
+export function staffOffNames(notes) {
+  const names = [];
+  (notes || []).forEach(note => {
+    const s = normText(note);
+    if (/AM|PM|午前|午後|半休|半日/i.test(s)) return;
+    const m = /^(.+?)お?休み?(?:\(.*\))?$/.exec(s);
+    if (!m || !/休/.test(s)) return;
+    m[1].split(/[、,，・\/]+/).forEach(part => {
+      const n = /^(.+)さん$/.exec(part);
+      if (n && !names.includes(n[1])) names.push(n[1]);
+    });
+  });
+  return names;
+}
+
 /* ---------- 気をつける所をさがす（止めはしない。知らせるだけ） ---------- */
 export function checkWeek(week, roster) {
   const warnings = [];
   DAY_NUMBERS.forEach(day => LEGS.forEach(leg => {
+    /* 運転手：同じ人が同じ便の2台に入っていないか、お休みの人が入っていないか */
+    const off = staffOffNames(week.days[day].notes);
+    const byDriver = new Map();
+    week.vans.forEach(v => {
+      /* だれも乗っていない車は出ないので見ない（運転手の名前だけ残っていることが多い） */
+      if (!week.days[day].trips[v.id][leg].rows.length) return;
+      const d = driverNames(week.days[day].trips[v.id][leg].driver);
+      [...d.main.map(n => [n, true]), ...d.sub.map(n => [n, false])].forEach(([n, main]) => {
+        if (!byDriver.has(n)) byDriver.set(n, []);
+        byDriver.get(n).push({ van: v, main });
+        if (off.includes(n)) warnings.push({ day, leg, vanId: v.id, driver: true, text: `${where(day, leg)}の${v.name}の運転手に ${n}さんが入っていますが、連絡らんに「${n}さん休み」とあります` });
+      });
+    });
+    byDriver.forEach((hits, n) => {
+      /* かっこの中どうし（「水筒」などのメモ）は数えない。どれか1つは運転する人のとき */
+      if (hits.length < 2 || !hits.some(h => h.main)) return;
+      const text = `${where(day, leg)}で、運転手の ${n}さんが${hits.length}台に入っています（${hits.map(h => h.van.name).join(' と ')}）`;
+      hits.forEach((h, i) => warnings.push({ day, leg, vanId: h.van.id, driver: true, text, quiet: i > 0 }));
+    });
     const seen = new Map();
     week.vans.forEach(v => {
       const trip = week.days[day].trips[v.id][leg];

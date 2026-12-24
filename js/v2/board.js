@@ -37,6 +37,8 @@ export function createBoard({ stage, board, handlers, layout = 'auto' }) {
     const { week, warnings = [], changes = [], locked, roster } = state;
     const warnKey = new Set(warnings.filter(w => w.name).map(w => `${w.day}|${w.leg}|${w.vanId}|${w.name}`));
     const warnCell = new Set(warnings.filter(w => !w.name).map(w => `${w.day}|${w.leg}|${w.vanId}`));
+    /* 運転手の注意（同じ人が2台・お休みの人）は、運転手の名前を赤くする */
+    const warnDriver = new Set(warnings.filter(w => w.driver).map(w => `${w.day}|${w.leg}|${w.vanId}`));
     const changedCell = new Set(changes.filter(c => !c.note).map(c => `${c.day}|${c.leg}|${c.vanId}`));
     const changedName = new Set(changes.filter(c => c.name).map(c => `${c.day}|${c.leg}|${c.vanId}|${c.name}`));
     const changedNote = new Set(changes.filter(c => c.note).map(c => c.day));
@@ -65,7 +67,7 @@ export function createBoard({ stage, board, handlers, layout = 'auto' }) {
           const full = slots > 0 && trip.rows.length >= slots;
           const cls = ['cell', leg, vi % 2 ? 'alt' : '', changedCell.has(key) ? 'changed' : '', warnCell.has(key) ? 'warn' : '', trip.rows.length || trip.driver ? '' : 'empty', full ? 'full' : ''].filter(Boolean).join(' ');
           html.push(`<div class="${cls}" data-day="${day}" data-van="${escapeHtml(van.id)}" data-leg="${leg}">`);
-          html.push(`<div class="drv"><i>${LEG_NAMES[leg][0]}</i><span class="${trip.driver ? '' : 'none'}">${escapeHtml(trip.driver || '運転手')}</span>${trip.rows.length ? `<em class="cnt${cap.seats && trip.rows.length > cap.seats ? ' over' : cap.seats && trip.rows.length === cap.seats ? ' full' : ''}">${trip.rows.length}${cap.seats ? '/' + cap.seats : ''}</em>` : ''}${slots ? '' : '<u class="add" title="人を足す">＋</u>'}</div>`);
+          html.push(`<div class="drv"><i>${LEG_NAMES[leg][0]}</i><span class="${trip.driver ? (warnDriver.has(key) ? 'bad' : '') : 'none'}">${escapeHtml(trip.driver || '運転手')}</span>${trip.rows.length ? `<em class="cnt${cap.seats && trip.rows.length > cap.seats ? ' over' : cap.seats && trip.rows.length === cap.seats ? ' full' : ''}">${trip.rows.length}${cap.seats ? '/' + cap.seats : ''}</em>` : ''}${slots ? '' : '<u class="add" title="人を足す">＋</u>'}</div>`);
           trip.rows.forEach((row, i) => {
             const k = `${key}|${personKey(row.name)}`;
             const c2 = ['chip', row.flag || '', warnKey.has(k) ? 'warn' : '', changedName.has(k) ? 'changed' : ''].filter(Boolean).join(' ');

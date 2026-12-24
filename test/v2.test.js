@@ -73,6 +73,11 @@ test('driver・note・add_van・remember', () => {
   assert.deepEqual(r.rules, ['岡田様はセレナに乗せない']);
 });
 
+/* その日の運転手をまとめて入れる： { 車: [迎え, 送り] } */
+function LEGSET(w, day, map) {
+  Object.keys(map).forEach(v => { w.days[day].trips[v].out.driver = map[v][0]; w.days[day].trips[v].ret.driver = map[v][1]; });
+}
+
 test('checkWeek：同じ人が同じ便に2回・時刻の逆もどりを知らせる', () => {
   const w = week('2026-11-09', usual);
   put(w, 1, 'v2', 'out', '岡田', '08:10');
@@ -81,6 +86,40 @@ test('checkWeek：同じ人が同じ便に2回・時刻の逆もどりを知ら�
   assert.equal(texts.filter(t => t.includes('2回')).length, 2);
   assert.ok(texts.some(t => t.includes('井上様が2回') && t.includes('ハイエース・ホームA') && t.includes('セレナ・自宅')));
   assert.ok(texts.some(t => t.includes('早くなって')));
+});
+
+test('checkWeek：同じ運転手が同じ便の2台にいたら知らせる（迎えと送りは別に見る）', () => {
+  const w = week('2026-11-09', usual);
+  LEGSET(w, 1, { v1: ['山田', '佐々木'], v2: ['山田', '山田'] });
+  const all = M.checkWeek(w, { capacity: {} }).filter(x => x.driver);
+  const texts = all.filter(x => !x.quiet).map(x => x.text);
+  assert.equal(texts.length, 1);
+  assert.ok(texts[0].includes('月曜の迎えで、運転手の 山田さんが2台に入っています（ハイエース と セレナ）'));
+  assert.equal(all.filter(x => x.leg === 'out').length, 2, '2台とも赤くする');
+  assert.equal(all.filter(x => x.leg === 'ret').length, 0, '迎えと送りに1回ずつは、ふつう');
+  /* かっこの中の人も数える。ただし、かっこの中どうし（メモ）は数えない */
+  LEGSET(w, 2, { v1: ['山田(佐々木)', '山田(水筒)'], v2: ['佐々木', '木下(水筒)'] });
+  const t2 = M.checkWeek(w, { capacity: {} }).filter(x => x.driver && x.day === 2 && !x.quiet).map(x => x.text);
+  assert.equal(t2.length, 1);
+  assert.ok(t2[0].includes('火曜の迎え') && t2[0].includes('佐々木さん'));
+});
+
+test('checkWeek：「○○さん休み」の日にその人が運転手なら知らせる。AM・PM休みと「様」は知らせない', () => {
+  assert.deepEqual(M.staffOffNames(['山田さん休み', '佐々木さん　お休み', '木下さんPM休み', '高橋さん AM 休み', '藤井さん午後休み', '岡田様休み', '村上さん休み(通院)', '＊クリスマス会']), ['山田', '佐々木', '村上']);
+  const w = week('2026-11-09', usual);
+  LEGSET(w, 1, { v1: ['山田', '佐々木'], v2: ['木下', '高橋(山田)'] });
+  w.days[1].notes = ['山田さん休み', '木下さんPM休み', '佐々木様休み'];
+  const texts = M.checkWeek(w, { capacity: {} }).filter(x => x.driver).map(x => x.text);
+  assert.equal(texts.length, 2);
+  assert.ok(texts.some(t => t.includes('月曜の迎えのハイエースの運転手に 山田さん') && t.includes('「山田さん休み」')));
+  assert.ok(texts.some(t => t.includes('月曜の送りのセレナ')), 'かっこの中の人も見る');
+  w.days[1].notes = ['山田さん AM 休み'];
+  assert.equal(M.checkWeek(w, { capacity: {} }).filter(x => x.driver).length, 0);
+  /* だれも乗っていない車は見ない */
+  w.days[1].notes = ['山田さん休み'];
+  w.days[1].trips.v1.out.rows = [];
+  w.days[1].trips.v2.out.driver = '山田';
+  assert.deepEqual(M.checkWeek(w, { capacity: {} }).filter(x => x.driver && x.leg === 'out').map(x => x.vanId), ['v2']);
 });
 
 test('dayCounts：Excel と同じ「全体（迎え・送り）」', () => {
