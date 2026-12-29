@@ -20,7 +20,7 @@ const lastDay = () => Math.max(...M.DAY_NUMBERS);
 import { escapeHtml } from '../core/html.js';
 import * as M from './model.js';
 import { buildDraft } from './draft.js';
-import { applyAttendance, checkAttendance, hasAttendance, expectedOn, attendanceToText } from './attendance.js';
+import { applyAttendance, applyActivities, checkAttendance, checkTogether, hasAttendance, unknownDays, expectedOn, attendanceToText } from './attendance.js';
 import { askAi } from './ai.js';
 import { createBoard } from './board.js';
 import { createPublishRequest } from '../core/publishRequest.js';
@@ -33,6 +33,7 @@ const HISTORY_WEEKS = 8;
 /* 日曜にひらいたときは、翌日からの週を「今週」とする（currentWeekKey の決まり） */
 const thisWeek = () => currentWeekKey(new Date(), !M.DAY_NUMBERS.includes(7));
 const nextWeek = () => shiftWeekKey(thisWeek(), 1);
+const weekAfterNext = () => shiftWeekKey(thisWeek(), 2);
 
 const app = {
   config: null, store: null, facilities: [], facility: null,
@@ -92,18 +93,20 @@ const wakuListHtml = () => `<div class="wakulist"><b>札のわくの意味</b>${
 
 function draw() {
   const showing = app.preview ? app.preview.week : app.week;
-  const warnings = [...M.checkWeek(showing, app.roster), ...checkAttendance(showing, app.attendance)];
-  app.board.render({ week: showing, warnings, changes: app.preview ? app.preview.changes : [], locked: !!app.preview, roster: app.roster });
+  const warnings = [...M.checkWeek(showing, app.roster), ...checkAttendance(showing, app.attendance), ...checkTogether(showing, app.history)];
+  app.board.render({ week: showing, warnings, changes: app.preview ? app.preview.changes : [], locked: !!app.preview, roster: app.roster, days: app.renderDays });
   $('weeklabel').textContent = weekShortLabel(app.weekKey, lastDay());
-  /* 作るのは今週と来週だけ。どちらを開いているかを、ボタンの色で示す */
+  /* 作るのは今週・来週・再来週。どれを開いているかを、ボタンの色で示す */
   $('prev').classList.toggle('solid', app.weekKey === thisWeek());
   $('next').classList.toggle('solid', app.weekKey === nextWeek());
-  $('printhead').textContent = `${app.facility.printTitle || app.facility.name}　${weekLongLabel(app.weekKey, lastDay())}`;
+  $('next2').classList.toggle('solid', app.weekKey === weekAfterNext());
+  drawReadAt();
+  $('printhead').textContent = `${app.facility.printTitle || app.facility.name}　${weekLongLabel(app.weekKey, lastDay())}${app.renderDays ? `　（${M.DAY_NAMES[app.renderDays[0]]}〜${M.DAY_NAMES[app.renderDays[app.renderDays.length - 1]]}）` : ''}`;
   $('undo').disabled = !app.undo.length || !!app.preview;
   $('save').classList.toggle('dirty', app.dirty);
   /* 保存するものが無いときは、「保存する」のまま灰色にして押せなくする */
   $('save').disabled = !app.dirty || !!app.preview;
-  ['ai','rules', 'prev', 'next', 'facility', 'print', 'send'].forEach(id => { $(id).disabled = !!app.preview; });
+  ['ai','rules', 'prev', 'next', 'next2', 'facility', 'print', 'send'].forEach(id => { $(id).disabled = !!app.preview; });
   const w = $('warn');
   const shown = warnings.filter(x => !x.quiet);
   app.warnings = shown.map(x => x.text);
@@ -111,7 +114,7 @@ function draw() {
   w.textContent = `⚠ 注意 ${shown.length}`;
   $('rules').textContent = `送迎ルール ${app.rules.length}`;
   w.onclick = () => {
-    const sheet = openSheet(`<h3>注意するところ（${shown.length}）</h3><ul class="warnlist">${shown.map(x => `<li>${escapeHtml(x.text)}</li>`).join('')}</ul>${wakuListHtml()}<div class="row">${shown.some(x => x.kind) ? '<button class="btn2" data-fit type="button">利用予定に合わせて直す</button>' : ''}<div class="grow"></div><button class="btn2" data-close>とじる</button></div>`, { middle: true });
+    const sheet = openSheet(`<h3>注意するところ（${shown.length}）</h3><ul class="warnlist">${shown.map(x => `<li>${escapeHtml(x.text)}</li>`).join('')}</ul>${wakuListHtml()}<div class="row">${shown.some(x => x.kind === 'missing' || x.kind === 'extra') ? '<button class="btn2" data-fit type="button">利用予定に合わせて直す</button>' : ''}<div class="grow"></div><button class="btn2" data-close>とじる</button></div>`, { middle: true });
     sheet.querySelector('[data-close]').onclick = closeSheet;
     const fitBtn = sheet.querySelector('[data-fit]');
     if (fitBtn) fitBtn.onclick = () => { closeSheet(); fitToAttendance(); };
@@ -164,26 +167,58 @@ function attendanceWords(r) {
   return lines.join('<br>');
 }
 
+/* 「12/28（月）11:50」の形。読めなければ空 */
+function whenWords(iso) {
+  const t = iso ? new Date(iso) : null;
+  if (!t || isNaN(t)) return '';
+  return `${t.getMonth() + 1}/${t.getDate()}（${'日月火水木金土'[t.getDay()]}）${t.getHours()}:${String(t.getMinutes()).padStart(2, '0')}`;
+}
+
 function readAtLabel() {
-  const t = app.attendance && app.attendance.readAt ? new Date(app.attendance.readAt) : null;
-  if (!t || isNaN(t)) return '読みこみ日時不明';
-  return `${t.getMonth() + 1}/${t.getDate()} ${t.getHours()}:${String(t.getMinutes()).padStart(2, '0')} 読みこみ`;
+  const w = whenWords(app.attendance && app.attendance.readAt);
+  return w ? `${w} 読みこみ` : '読みこみ日時不明';
+}
+
+/*
+  利用予定を、いつ Excel から読んだかを、いつも上の帯に出す（2026-12-29 田中さんの希望）。
+  読むのは毎週月曜の朝の1回だけなので、そのあと Excel を直しても、ここには入らない。それが分かるようにする。
+*/
+function drawReadAt() {
+  const node = $('readat');
+  const has = hasAttendance(app.attendance);
+  const when = whenWords(app.attendance && app.attendance.readAt);
+  node.hidden = !app.week;
+  node.classList.toggle('none', !has);
+  node.textContent = has ? `利用予定 ${when || '日時不明'} 読みこみ` : '利用予定 まだ読んでいません';
+  node.onclick = () => {
+    const act = app.attendance && app.attendance.activitiesReadAt ? `<p>月間予定表の活動：<b>${escapeHtml(whenWords(app.attendance.activitiesReadAt))}</b> に読んだものです。</p>` : '';
+    const unknown = has ? [...unknownDays(app.attendance)].map(d => M.DAY_NAMES[d] + '曜') : [];
+    const body = has
+      ? `<p>この週の利用予定は、<b>${escapeHtml(when || '日時不明')}</b> に「利用記録兼シフト」の Excel から読んだものです。</p>${act}<p>読むのは<b>毎週月曜の朝の1回</b>で、来週と再来週のぶんを読みます。<b>そのあとに Excel を直しても、ここには入りません。</b>次の月曜の朝に読みなおします。</p>${unknown.length ? `<p>${escapeHtml(unknown.join('・'))}は、Excel に月のシートがまだ無かったので、利用予定が分かっていません。</p>` : ''}`
+      : '<p>この週の利用予定は、まだ読んでいません。</p><p>利用予定は<b>毎週月曜の朝に1回</b>、来週と再来週のぶんを Excel から読みます。読むまでは、これまでの表を写しただけの下書きになります。</p>';
+    const sheet = openSheet(`<h3>利用予定を読んだ日時</h3>${body}<div class="row"><div class="grow"></div><button class="btn2" data-close>とじる</button></div>`, { middle: true });
+    sheet.querySelector('[data-close]').onclick = closeSheet;
+  };
 }
 
 /* いまの表を、利用予定に合わせて直す（「戻す」で元にもどせる） */
 function fitToAttendance() {
   if (!hasAttendance(app.attendance)) { toast('この週の利用予定は、まだ読みこまれていません', 'warn'); return; }
   const r = applyAttendance(app.week, app.attendance, [app.week, ...app.history]);
-  commit(r.week);
+  commit(applyActivities(r.week, app.attendance).week);
   strip(attendanceWords(r) || '利用予定と合っています。');
 }
 
-/* 下書きを作ったときのお知らせ。ふだんは何も出さない（田中さんの希望、2026-12-20）。
+/* 下書きを作ったときのお知らせ。いつ読んだ利用予定で作ったかを出す（2026-12-29。その前は、ふだん何も出さなかった）。
    手を打たないといけないとき（表が空・乗せる車が決まらない人がいる）だけ出す */
 function draftStrip(summary, fitted) {
   if (!summary.copiedFrom) return strip('これまでの表がまだ無いので、空の表です。「⋯」から車を足して、人を入れてください。', 'warn');
   const unplaced = fitted && fitted.used ? unplacedWords(fitted) : '';
-  strip(unplaced);
+  /* 下書きを作ったときは、いつ読んだ利用予定で作ったかを必ず出す（2026-12-29 田中さんの希望） */
+  const source = fitted && fitted.used
+    ? `<b>${escapeHtml(whenWords(app.attendance.readAt) || '日時不明')}</b> に Excel から読んだ利用予定で、下書きを作りました。そのあとの Excel の直しは入っていません。`
+    : 'この週の利用予定は、まだ読んでいません。これまでの表を写しただけの下書きです（利用予定は月曜の朝に読みます）。';
+  strip([source, unplaced].filter(Boolean).join('<br>'), fitted && fitted.used ? '' : 'warn');
 }
 
 async function openWeek(key) {
@@ -208,7 +243,7 @@ async function openWeek(key) {
     } else {
       const draft = buildDraft({ facilityId: app.facility.id, weekStart: key, history });
       const fitted = applyAttendance(draft.week, attendance, history);
-      app.week = fitted.week;
+      app.week = applyActivities(fitted.week, attendance).week;
       app.dirty = !!draft.summary.copiedFrom;
       draftStrip(draft.summary, fitted);
     }
@@ -650,9 +685,13 @@ async function sendToLineWorks() {
 
 /* LINE WORKS へ送る画像を作るときの開き方（GitHub Actions の中から使う）
    ?render=1&f=<事業所>&w=<月曜の日付> … 保存した表を紙面の大きさにして、body に data-render を付ける */
-function finishRender() {
+async function finishRender() {
   if (!app.exists) { document.body.dataset.render = 'error:この週の送迎表は保存されていません'; return; }
-  fitForPaper();
+  /* 字の形（フォント）が読みこまれてから大きさを測る（読みこみ前に測ると、毎回すこし大きさがちがう） */
+  try { if (document.fonts && document.fonts.ready) await document.fonts.ready; } catch (e) { /* 測れなくても続ける */ }
+  /* 曜日をしぼった画像（&days=1-3）は、紙の高さに合わせず、よこ幅いっぱいまで字を大きくする（スマホで読めるように） */
+  if (app.renderDays) app.board.setFontScale(app.board.measureFit(1060, 100000));
+  else fitForPaper();
   document.body.dataset.render = 'ready';
 }
 
@@ -767,6 +806,7 @@ export async function start() {
   };
   $('prev').onclick = async () => { if (app.weekKey !== thisWeek() && await leaveOk()) openWeek(thisWeek()); };
   $('next').onclick = async () => { if (app.weekKey !== nextWeek() && await leaveOk()) openWeek(nextWeek()); };
+  $('next2').onclick = async () => { if (app.weekKey !== weekAfterNext() && await leaveOk()) openWeek(weekAfterNext()); };
   $('undo').onclick = () => { if (app.undo.length) { app.week = app.undo.pop(); app.dirty = true; draw(); } };
   $('save').onclick = save;
   $('zin').onclick = () => app.board.zoom(1.25);
@@ -783,8 +823,14 @@ export async function start() {
   window.addEventListener('beforeunload', e => { if (app.dirty) { e.preventDefault(); e.returnValue = ''; } });
 
   if (render) {
+    /* &days=1-3 … その曜日だけの画像にする（月〜水。LINE WORKS で字が小さくならないよう、半分ずつ送る） */
+    const range = /^(\d)-(\d)$/.exec(params.get('days') || '');
+    if (range) {
+      const picked = M.DAY_NUMBERS.filter(d => d >= Number(range[1]) && d <= Number(range[2]));
+      if (picked.length) app.renderDays = picked;
+    }
     await openWeek(params.get('w') || thisWeek());
-    finishRender();
+    await finishRender();
     return;
   }
   await openWeek(thisWeek());

@@ -10,7 +10,9 @@
   python3 tools/import_attendance.py --dropbox "id:xxxx" --out <データ用リポジトリ> --facility funny
 
 出力：<out>/data/<事業所>/attendance/<月曜の日付>.json を、今週と来週の2つ。
---only-next を付けると来週の1つだけ（毎週月曜の自動の取りこみはこちら。今週の表はもう完成しているため）。
+--only-next を付けると来週の1つだけ（今週の表はもう完成しているため）。
+--ahead 2 を付けると、来週にくわえて再来週も読む（毎週月曜の自動の取りこみは --only-next --ahead 2）。
+--activities を付けると、月間予定表（活動予定表）からその日の活動も読んで、同じファイルの activities に入れる。
 本物のお名前が入るので、出力先は「非公開のデータ用リポジトリ」にしてください。
 
 シートの読みかた（月ごとのシート「202611」など）：
@@ -255,6 +257,91 @@ def read_weeks(xlsx, week_starts, known=()):
 
 
 # ------------------------------------------------------------
+# 月間予定表（活動予定表）を読む
+#   シート名は「202701」のような年月。「活動予定表」の見出しの下に、週ごとに
+#     日付の行（日〜土。日付は3列おき）
+#     活動①〜④ の行（その日の活動。日付と同じ列）
+#   がならぶ。下に「プール予定表」など別の表が続くので、そこから先は読まない。
+#   生産活動（内職）は送迎表にいらないので、skip に書いた言葉とぴったり同じものは入れない。
+# ------------------------------------------------------------
+ACTIVITY_SKIP = ('内職',)
+
+
+def book_grids(source):
+    """Excel（.xls でも .xlsx でも）を {シート名: 行のならび} にする。日付のセルは date にそろえる"""
+    data = source.read() if hasattr(source, 'read') else open(source, 'rb').read()
+    grids = {}
+    if data[:2] == b'PK':
+        import openpyxl
+        import warnings
+        warnings.simplefilter('ignore')
+        wb = openpyxl.load_workbook(io.BytesIO(data), data_only=True)
+        for ws in wb.worksheets:
+            grids[ws.title] = [[c.date() if isinstance(c, datetime.datetime) else c for c in row] for row in ws.iter_rows(values_only=True)]
+    else:
+        import xlrd
+        wb = xlrd.open_workbook(file_contents=data)
+        for sh in wb.sheets():
+            rows = []
+            for r in range(sh.nrows):
+                row = []
+                for c in range(sh.ncols):
+                    cell = sh.cell(r, c)
+                    v = cell.value
+                    if cell.ctype == xlrd.XL_CELL_DATE:
+                        try:
+                            v = datetime.date(*xlrd.xldate_as_tuple(v, wb.datemode)[:3])
+                        except Exception:
+                            v = None
+                    row.append(None if v == '' else v)
+                rows.append(row)
+            grids[sh.name] = rows
+    return grids
+
+
+def read_activities(source, week_starts, skip=ACTIVITY_SKIP):
+    """{月曜の日付: {曜日の番号（'1'〜'7'）: [活動…]}} を返す。シートが無い月の日は入らない"""
+    grids = book_grids(source)
+    skip = {compact(x) for x in skip}
+    by_date = {}
+    for title, rows in grids.items():
+        if not re.fullmatch(r'\d{6}', norm(title)):
+            continue
+        year, month = int(title[:4]), int(title[4:])
+        inside = False
+        for r, row in enumerate(rows):
+            head = ''.join(norm(c) for c in row if isinstance(c, str))
+            if '活動予定表' in head:
+                inside = True
+            elif '予定表' in head:
+                inside = False                       # 「プール予定表」など、別の表
+            if not inside:
+                continue
+            for c, v in enumerate(row):
+                # その月のシートに書かれた、その月の日だけ使う（前後の月の日は、その月のシートが正）
+                if not isinstance(v, datetime.date) or (v.year, v.month) != (year, month):
+                    continue
+                found = by_date.setdefault(v, [])
+                for k in range(1, 8):
+                    if r + k >= len(rows) or not norm(rows[r + k][0]).startswith('活動'):
+                        break
+                    for cc in range(c, min(c + 3, len(rows[r + k]))):
+                        raw = rows[r + k][cc]                 # 「初詣①」の丸数字を残すため、文字はそのまま使う
+                        text = re.sub(r'\s+', ' ', '' if raw is None else str(raw)).strip()
+                        if text and compact(text) not in skip and text not in found:
+                            found.append(text)
+    out = {}
+    for start in week_starts:
+        days = {}
+        for i in range(7):
+            acts = by_date.get(start + datetime.timedelta(days=i))
+            if acts:
+                days[str(i + 1)] = acts
+        out[start.isoformat()] = days
+    return out
+
+
+# ------------------------------------------------------------
 # Dropbox から取りよせる
 # ------------------------------------------------------------
 def http(url, data=None, headers=None):
@@ -306,6 +393,9 @@ def main():
     ap.add_argument('--out', required=True)
     ap.add_argument('--facility', required=True)
     ap.add_argument('--only-next', action='store_true', help='来週のぶんだけ読む（今週はさわらない）')
+    ap.add_argument('--ahead', type=int, default=1, help='来週から、なん週さきまで読むか（1＝来週だけ、2＝再来週も）')
+    ap.add_argument('--activities', help='月間予定表（活動予定表）：Dropbox の id か場所。--xlsx のときは手もとのファイル')
+    ap.add_argument('--activities-skip', action='append', help='活動から、はずす言葉（生産活動）。書かなければ「内職」')
     ap.add_argument('--month', action='append', help='その月にかかる週をぜんぶ読む（YYYY-MM）。ショートステイの1か月の表に使う。2つ書けば2か月ぶん')
     ap.add_argument('--today', help='たしかめ用：今日の日付（YYYY-MM-DD）。ふつうは付けない')
     a = ap.parse_args()
@@ -317,16 +407,28 @@ def main():
         today += datetime.timedelta(days=1)
     monday = today - datetime.timedelta(days=today.weekday())
     source = a.xlsx if a.xlsx else dropbox_download(a.dropbox)
-    starts = [monday + datetime.timedelta(days=7)] if a.only_next else [monday, monday + datetime.timedelta(days=7)]
+    ahead = [monday + datetime.timedelta(days=7 * k) for k in range(1, max(1, a.ahead) + 1)]
+    starts = ahead if a.only_next else [monday] + ahead
     if a.month:
         starts = sorted({d for ym in a.month for d in month_weeks(ym)})
     weeks = read_weeks(source, starts, known_families(a.out, a.facility))
+
+    # 月間予定表の活動。読めなくても利用予定は書き出し、さいごに「失敗」で終わる（知らせが飛ぶ）
+    activities, activities_error = {}, ''
+    if a.activities:
+        try:
+            activities = read_activities(a.activities if a.xlsx else dropbox_download(a.activities), starts, a.activities_skip or ACTIVITY_SKIP)
+        except (SystemExit, Exception) as e:
+            activities_error = '月間予定表を読めませんでした：%s' % e
 
     folder = os.path.join(a.out, 'data', a.facility, 'attendance')
     os.makedirs(folder, exist_ok=True)
     for w in weeks:
         w.update({'schemaVersion': 1, 'facilityId': a.facility, 'readAt': now.isoformat(timespec='minutes'),
                   'source': '利用記録兼シフト（Dropbox）' if a.dropbox else '利用記録兼シフト（ファイル）'})
+        if a.activities and not activities_error:
+            w['activities'] = activities.get(w['weekStart'], {})
+            w['activitiesReadAt'] = now.isoformat(timespec='minutes')
         count = sum(1 for d in w['days'].values() for e in d if not e.get('absent'))
         if w.get('missing') and not count:
             print('%s の週：その月のシートがまだ無いので、とばしました' % w['weekStart'])
@@ -335,6 +437,9 @@ def main():
             json.dump(w, f, ensure_ascii=False, indent=1)
             f.write('\n')
         print('%s の週：のべ %d 人ぶんの利用予定を書き出しました' % (w['weekStart'], count))
+    if activities_error:
+        print(activities_error)
+        sys.exit(1)
 
 
 if __name__ == '__main__':

@@ -85,6 +85,74 @@ function lastRide(history, name, day, leg, place) {
 }
 
 /*
+  足す人を、どの車に乗せるかを選ぶ（2026-12-29）。
+  前は「その人が最後に乗った車」だけで決めていたので、方面のちがう人と同じ便になることがあった。
+  いまは、これまでの表から 2つを点にして、いちばん点の高い車にする：
+    - その人自身が、その車に乗った回数
+    - その人と「いっしょの便だった人」が、今週その車に乗っている回数（いっしょに乗る人＝同じ方面とみる）
+  同じ曜日は重く、新しい週ほど重く数える。満席の車は選ばない。
+  返すもの：{ van, hit }（hit＝時刻や場所の手本にする、これまでの乗りかた）。決められなければ null。
+*/
+const SELF_POINT = 1, TOGETHER_POINT = 2, SAME_DAY = 3, LOOK_WEEKS = 8;
+export function chooseVan(week, history, name, day, leg, place, tune) {
+  const t = { self: SELF_POINT, together: TOGETHER_POINT, sameDay: SAME_DAY, ...(tune || {}) };
+  const hit = lastRide(history, name, day, leg, place);
+  if (!hit) return null;
+  const now = ridersOn(week, day, leg);
+  const points = new Map();
+  const add = (vanName, n) => { const k = normText(vanName); points.set(k, (points.get(k) || 0) + n); };
+  (history || []).slice(0, LOOK_WEEKS).forEach((w, i) => {
+    const fresh = LOOK_WEEKS - i;
+    DAY_NUMBERS.forEach(d => {
+      const riders = ridersOn(w, d, leg);
+      const me = riders.get(name);
+      if (!me) return;
+      const weight = fresh * (d === day ? t.sameDay : 1);
+      add(me.van.name, t.self * weight);
+      riders.forEach((other, key) => {
+        if (key === name || other.van.id !== me.van.id) return;
+        const here = now.get(key);
+        if (here) add(here.van.name, t.together * weight);
+      });
+    });
+  });
+  const order = week.vans
+    .map(v => ({ van: v, point: points.get(normText(v.name)) || 0 }))
+    .filter(x => x.point > 0 && !isFull(week, x.van.id, day, leg))
+    .sort((a, b) => b.point - a.point);
+  if (order.length) return { van: order[0].van, hit };
+  const van = vanByName(week, hit.van.name);
+  return van && !isFull(week, van.id, day, leg) ? { van, hit } : null;
+}
+
+/*
+  その便の中で、これまで一度もいっしょになっていない組をさがす（自動で足した人・戻した人だけ）。
+  住所のデータは持っていないので、「いっしょに乗ったことが無い」を、方面がちがうかもしれない合図にする。
+*/
+export function checkTogether(week, history) {
+  const warnings = [];
+  const past = (history || []).slice(0, LOOK_WEEKS);
+  if (past.length < 2) return warnings;
+  const met = new Set(), known = new Set();
+  past.forEach(w => DAY_NUMBERS.forEach(d => LEGS.forEach(leg => {
+    const byVan = new Map();
+    ridersOn(w, d, leg).forEach((hit, key) => { known.add(key); byVan.set(hit.van.id, [...(byVan.get(hit.van.id) || []), key]); });
+    byVan.forEach(list => list.forEach(a => list.forEach(b => { if (a !== b) met.add(a + '|' + b); })));
+  })));
+  DAY_NUMBERS.forEach(day => LEGS.forEach(leg => week.vans.forEach(v => {
+    const rows = week.days[day].trips[v.id][leg].rows;
+    rows.forEach(r => {
+      if (r.flag !== 'planned' && r.flag !== 'restored') return;
+      const me = personKey(r.name);
+      if (!known.has(me)) return;      /* はじめての人は、くらべる材料が無い */
+      const strangers = rows.map(x => personKey(x.name)).filter(o => o !== me && known.has(o) && !met.has(me + '|' + o));
+      if (strangers.length) warnings.push({ day, leg, vanId: v.id, name: me, kind: 'together', text: `${DAY_NAMES[day]}曜の${LEG_NAMES[leg]}（${v.name}）：${me}様は、${strangers.map(n => n + '様').join('・')}と、この${past.length}週間いっしょの便になったことがありません。方面が合っているか見てください` });
+    });
+  })));
+  return warnings;
+}
+
+/*
   下書きを利用予定に合わせる。
   - 予定の無い人は表からはずす
   - 予定があるのに表にいない人は、これまで乗っていた車へ足す（flag: 'planned'）
@@ -92,7 +160,7 @@ function lastRide(history, name, day, leg, place) {
   - 「休み」や、読みとれなかったメモは連絡らんへ足す
   乗せる車が分からない人は unplaced に入れて返す（表には足さない）。
 */
-export function applyAttendance(source, attendance, history) {
+export function applyAttendance(source, attendance, history, tune) {
   const week = clone(source);
   const removed = [], added = [], unplaced = [], moved = [];
   if (!hasAttendance(attendance)) return { week, removed, added, unplaced, moved, used: false };
@@ -130,15 +198,16 @@ export function applyAttendance(source, attendance, history) {
           }
           return;
         }
-        const hit = lastRide(history, name, day, leg, place);
-        const van = hit ? vanByName(week, hit.van.name) : null;
+        const pick = chooseVan(week, history, name, day, leg, place, tune);
         /* これまでの車が分からない・満席のときは、足さずに知らせる（どの車にするかは人が決める） */
-        if (!van || isFull(week, van.id, day, leg)) { unplaced.push({ day, leg, name }); return; }
+        if (!pick) { unplaced.push({ day, leg, name }); return; }
+        const { van, hit } = pick;
         const row = { name, place: place || hit.row.place || '', time: hit.row.time || '', flag: 'planned' };
         const rows = week.days[day].trips[van.id][leg].rows;
         const at = row.time ? rows.findIndex(r => r.time && r.time > row.time) : -1;
         rows.splice(at >= 0 ? at : rows.length, 0, row);
         added.push({ day, leg, name, van: van.name });
+        now.set(name, { van, row });
       });
     });
 
@@ -154,6 +223,29 @@ export function applyAttendance(source, attendance, history) {
     });
   });
   return { week, removed, added, unplaced, moved, used: true };
+}
+
+/*
+  月間予定表の活動を、連絡らんへ足す（2026-12-29）。
+  利用予定のファイルの activities（曜日 → 活動のならび）に入っている。生産活動（内職）は、取りこむ道具の側ではずしてある。
+  「【活動】クッキング」のように頭に【活動】を付け、緑の字にする。同じ文がもうあれば足さない。
+*/
+export const ACTIVITY_MARK = '【活動】';
+export function applyActivities(source, attendance) {
+  const week = clone(source);
+  const added = [];
+  const all = (attendance && attendance.activities) || {};
+  DAY_NUMBERS.forEach(day => {
+    (Array.isArray(all[day]) ? all[day] : []).forEach(text => {
+      const note = ACTIVITY_MARK + String(text).trim();
+      const d = week.days[day];
+      if (note === ACTIVITY_MARK || d.notes.some(n => normText(n) === normText(note))) return;
+      d.notes.push(note);
+      d.noteColors = { ...(d.noteColors || {}), [note]: 'green' };
+      added.push({ day, text: note });
+    });
+  });
+  return { week, added };
 }
 
 /* 表と利用予定の食いちがい（止めはしない。知らせるだけ） */

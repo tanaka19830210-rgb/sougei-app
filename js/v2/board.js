@@ -35,6 +35,8 @@ export function createBoard({ stage, board, handlers, layout = 'auto' }) {
   function render(next) {
     state = next;
     const { week, warnings = [], changes = [], locked, roster } = state;
+    /* ふだんは全部の曜日。LINE WORKS へ送る画像は、字を大きくするため半分ずつ描く（state.days） */
+    const days = state.days && state.days.length ? state.days : DAY_NUMBERS;
     const warnKey = new Set(warnings.filter(w => w.name).map(w => `${w.day}|${w.leg}|${w.vanId}|${w.name}`));
     const warnCell = new Set(warnings.filter(w => !w.name).map(w => `${w.day}|${w.leg}|${w.vanId}`));
     /* 運転手の注意（同じ人が2台・お休みの人）は、運転手の名前を赤くする */
@@ -45,9 +47,9 @@ export function createBoard({ stage, board, handlers, layout = 'auto' }) {
 
     const html = ['<div class="corner"></div>'];
     /* 曜日の数は事業所で変わる（生活介護は6日、ショートステイは7日） */
-    board.style.setProperty('--days', DAY_NUMBERS.length);
-    board.style.setProperty('--cols', DAY_NUMBERS.length * 2);
-    DAY_NUMBERS.forEach(day => {
+    board.style.setProperty('--days', days.length);
+    board.style.setProperty('--cols', days.length * 2);
+    days.forEach(day => {
       const c = dayCounts(week, day);
       html.push(`<div class="dayhead" style="${wide ? 'grid-column:span 2' : ''}"><b>${DAY_NAMES[day]}</b><span>${mdLabel(dateOfDay(week.weekStart, day))}</span><em title="利用人数（${LEG_NAMES.out}・${LEG_NAMES.ret}）">${c.all}<small>（${c.out}・${c.ret}）</small></em></div>`);
     });
@@ -56,8 +58,8 @@ export function createBoard({ stage, board, handlers, layout = 'auto' }) {
       const cap = seatsOf(van, roster);
       html.push(`<div class="vanname${vi % 2 ? ' alt' : ''}" data-van="${escapeHtml(van.id)}"><span>${escapeHtml(van.name)}</span><b class="cap${cap.fixed ? '' : ' guess'}" title="${cap.fixed ? '最大の乗車人数' : 'これまでの最大（まだ決めていません）'}">${cap.seats ? cap.seats + '人' : '？人'}</b></div>`);
       const order = [];
-      if (wide) DAY_NUMBERS.forEach(day => LEGS.forEach(leg => order.push([day, leg])));
-      else LEGS.forEach(leg => DAY_NUMBERS.forEach(day => order.push([day, leg])));
+      if (wide) days.forEach(day => LEGS.forEach(leg => order.push([day, leg])));
+      else LEGS.forEach(leg => days.forEach(day => order.push([day, leg])));
       order.forEach(([day, leg]) => {
         {
           const trip = week.days[day].trips[van.id][leg];
@@ -80,7 +82,7 @@ export function createBoard({ stage, board, handlers, layout = 'auto' }) {
     });
 
     html.push('<div class="vanname notes"><span>連絡</span></div>');
-    DAY_NUMBERS.forEach(day => {
+    days.forEach(day => {
       const notes = week.days[day].notes;
       html.push(`<div class="notecell${changedNote.has(day) ? ' changed' : ''}" data-day="${day}" style="${wide ? 'grid-column:span 2' : ''}">${notes.map(n => { const c = noteColorOf(week.days[day], n); return `<p${c ? ` class="nc-${c}"` : ''}>${escapeHtml(n)}</p>`; }).join('') || '<p class="none">＋ 連絡</p>'}</div>`);
     });

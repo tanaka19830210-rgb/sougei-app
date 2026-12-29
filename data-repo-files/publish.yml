@@ -19,6 +19,18 @@ on:
     paths:
       # publish-requests の直下の JSON だけ。done/ に移したものでは動きません
       - 'publish-requests/*.json'
+  # 手で動かすとき（試しの送信）：Actions の画面で「Run workflow」を押し、事業所と週を入れる。
+  # 事業所のトークには送らず、失敗の知らせと同じ人（data/alerts.json の lwUserIds）へ1対1で送ります。
+  workflow_dispatch:
+    inputs:
+      tameshi_jigyousho:
+        description: '試しに送る事業所（funny・hitoiki・fit・yahatagaoka）'
+        type: string
+        default: ''
+      tameshi_shuu:
+        description: '試しに送る週（月曜の日付。2027-01-04 の形。八幡が丘は月の1日）'
+        type: string
+        default: ''
 
 # 処理した依頼を done/ へ移して記録を残すために、書きこみを許可します
 permissions:
@@ -75,9 +87,16 @@ jobs:
           LW_PRIVATE_KEY: ${{ secrets.LW_PRIVATE_KEY }}
           LW_BOT_ID: ${{ secrets.LW_BOT_ID }}
           LW_CHANNEL_ID: ${{ secrets.LW_CHANNEL_ID }}
+          TAMESHI_FID: ${{ inputs.tameshi_jigyousho }}
+          TAMESHI_WEEK: ${{ inputs.tameshi_shuu }}
         run: |
           set -o pipefail
-          node run.js 2>&1 | tee "$RUNNER_TEMP/publish.log"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            # 手で動かしたときは、試しの送信だけ（事業所のトークへは送らない）
+            node run.js --test-to-alerts --facility "$TAMESHI_FID" --week "$TAMESHI_WEEK" 2>&1 | tee "$RUNNER_TEMP/publish.log"
+          else
+            node run.js 2>&1 | tee "$RUNNER_TEMP/publish.log"
+          fi
 
       # 画像には利用者のお名前が全部写ります。
       # うまくいったときまで残すと、このリポジトリを見られる人は

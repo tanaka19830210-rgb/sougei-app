@@ -13,6 +13,7 @@
    ============================================================ */
 
 import { createEmptyWeek, DAY_NUMBERS, LEGS, personKey, normText, clone, vanByName, isFull } from './model.js';
+import { chooseVan } from './attendance.js';
 
 const LOOK_BACK = 5;      /* いつもの人かどうかを、直近なん週で見るか */
 const REGULAR_MIN = 2;    /* 先週を除く直近の週のうち、なん回乗っていたら「いつもの人」か */
@@ -33,7 +34,7 @@ function dayHasRiders(week, day) {
 /*
   history … これまでの週（新しい順）。空なら、空の表を返す。
 */
-export function buildDraft({ facilityId, weekStart, history }) {
+export function buildDraft({ facilityId, weekStart, history, tune }) {
   const past = (history || []).slice(0, LOOK_BACK + 1);
   if (!past.length) return { week: createEmptyWeek({ facilityId, weekStart }), summary: { copiedFrom: null, restored: [], onlyLast: [] } };
 
@@ -66,8 +67,10 @@ export function buildDraft({ facilityId, weekStart, history }) {
       seenBefore.forEach((e, key) => {
         if (now.has(key) || e.count < Math.min(REGULAR_MIN, older.length)) return;
         if (older.length && e.count / older.length < 0.5) return;
-        const van = vanByName(week, e.latest.vanName);
-        if (!van || isFull(week, van.id, day, leg)) return;      /* 満席の車へは戻さない */
+        /* 戻す車は、その人と、いっしょに乗っていた人たちの今週の車から選ぶ（満席の車へは戻さない） */
+        const pick = chooseVan(week, past, key, day, leg, null, tune);
+        const van = pick ? pick.van : null;
+        if (!van || isFull(week, van.id, day, leg)) return;
         const rows = week.days[day].trips[van.id][leg].rows;
         const row = { ...clone(e.latest.row), flag: 'restored' };
         const at = row.time ? rows.findIndex(r => r.time && r.time > row.time) : -1;

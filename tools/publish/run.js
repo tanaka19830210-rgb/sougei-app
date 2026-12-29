@@ -33,6 +33,8 @@ function argOf(name) {
 }
 
 const DRY_RUN = process.env.DRY_RUN === '1' || process.argv.includes('--dry-run');
+/* 試しの送信：事業所のトークではなく、失敗の知らせと同じ人へ送る（事業所と週を指定して動かすときだけ使える） */
+const TEST_TO_ALERTS = process.argv.includes('--test-to-alerts');
 const DATA_DIR = resolve(process.env.DATA_DIR || argOf('data') || APP_DIR);
 const OUT_DIR = resolve(process.env.OUT_DIR || join(APP_DIR, 'tools', 'publish', 'out'));
 
@@ -84,8 +86,8 @@ async function handleRequest(repo, store, request, requestFile) {
     const monthFile = `data/${facility.id}/stay/${m[1]}-01.json`;
     if (!(await store.readJson(monthFile))) throw new Error(`${facility.name} の ${m[1]} の送迎表（${monthFile}）が保存されていません`);
     log(`${facility.name}　${m[1]} の送迎表があります。画像にします`);
-    const { buffer, size } = await renderWeekPng({ appDir: APP_DIR, dataDir: DATA_DIR, facilityId: facility.id, month: m[1], log });
-    return sendImage({ facility, request, weekStart: request.weekStart, buffer, size });
+    const shot = await renderWeekPng({ appDir: APP_DIR, dataDir: DATA_DIR, facilityId: facility.id, month: m[1], extras: true, log });
+    return sendImage({ facility, request, weekStart: request.weekStart, ...shot });
   }
   const parsed = parseDateKey(request.weekStart);
   if (!parsed) {
@@ -99,25 +101,47 @@ async function handleRequest(repo, store, request, requestFile) {
   }
   log(`${facility.name}　${weekStart} 週の送迎表があります。画像にします`);
 
-  const { buffer, size } = await renderWeekPng({ appDir: APP_DIR, dataDir: DATA_DIR, facilityId: facility.id, weekStart, log });
-  return sendImage({ facility, request, weekStart, buffer, size });
+  const shot = await renderWeekPng({ appDir: APP_DIR, dataDir: DATA_DIR, facilityId: facility.id, weekStart, days: facility.days, extras: true, log });
+  return sendImage({ facility, request, weekStart, ...shot });
+}
+
+/* 送るもののならび（2026-12-29）。
+   全体を1枚にした画像は、LINE WORKS の中で字が小さくて読めないという声があった。そこで
+     週の表      … 半分ずつ（月〜水・木〜土）の字の大きい画像 2枚 ＋ PDF
+     1か月の表   … これまでの画像 1枚 ＋ PDF
+   を送る。半分の画像が作れなかったときは、これまでの全体の画像を送る。 */
+export function filesToSend({ fileName, buffer, halves = [], pdf = null }) {
+  const stem = fileName.replace(/\.png$/, '');
+  const images = halves.length
+    ? halves.map((h, i) => ({ fileName: `${stem}-${i + 1}.png`, bytes: h.buffer, kind: 'image', contentType: 'image/png' }))
+    : [{ fileName, bytes: buffer, kind: 'image', contentType: 'image/png' }];
+  return pdf ? [...images, { fileName: `${stem}.pdf`, bytes: pdf, kind: 'file', contentType: 'application/pdf' }] : images;
+}
+
+/* 試しの送り先：失敗の知らせと同じ人（データ側の data/alerts.json の lwUserIds）。公開側に ID は書かない */
+async function testTargets(store) {
+  const read = await store.readJson('data/alerts.json');
+  const a = (read && read.data) || {};
+  return [...new Set([...(Array.isArray(a.lwUserIds) ? a.lwUserIds : []), a.lwUserId].map(x => String(x || '').trim()).filter(Boolean))];
 }
 
 /* 画像を置いて、LINE WORKS へ送る（週の表も、1か月のカレンダーも同じ） */
-async function sendImage({ facility, request, weekStart, buffer, size }) {
+async function sendImage({ facility, request, weekStart, buffer, size, halves = [], pdf = null }) {
   const fileName = publishImageName({ facilityId: facility.id, weekStart });
+  const files = filesToSend({ fileName, buffer, halves, pdf });
   await mkdir(OUT_DIR, { recursive: true });
   const outFile = join(OUT_DIR, fileName);
   await writeFile(outFile, buffer);
-  log(`画像を置きました：${outFile}`);
+  for (const f of files) if (f.fileName !== fileName) await writeFile(join(OUT_DIR, f.fileName), f.bytes);
+  log(`画像を置きました：${outFile}（送るのは ${files.map(f => f.fileName).join('、')}）`);
 
   /* 本文はいつも決まった文にする（依頼ファイルの message は使わない。好きな文を送らせないため）。
      名前は1行・20字までにそろえる */
-  const text = publishMessageText({
+  const text = (TEST_TO_ALERTS ? '【試しの送信です。事業所のトークには送っていません】\n' : '') + publishMessageText({
     facility,
     weekStart,
     requestedBy: String(request.requestedBy || '').replace(/\s+/g, ' ').trim().slice(0, 20)
-  });
+  }) + (pdf ? '\n字が小さいときは、PDF を開くと拡大できます。' : '');
 
   if (DRY_RUN) {
     log('お試し（--dry-run）なので、LINE WORKS には送りません。送る本文はこちらです：');
@@ -133,6 +157,18 @@ async function sendImage({ facility, request, weekStart, buffer, size }) {
       lwChannelId … その事業所のトークルームへ送る
     どちらも無い事業所は、これまでどおり LW_CHANNEL_ID（共通のトーク）へ送る。
   */
+  /* 試し（--test-to-alerts）：事業所のトークへは送らず、失敗の知らせと同じ人へ1対1で送る */
+  if (TEST_TO_ALERTS) {
+    const users = await testTargets(createFsStore(DATA_DIR));
+    if (!users.length) throw new Error('試しの送り先がありません（データ側の data/alerts.json に lwUserIds がありません）');
+    const lack = missingSecrets(process.env, { hasFacilityChannel: true });
+    if (lack.length) throw new Error('GitHub Secrets が足りません：' + lack.join('、'));
+    for (const userId of users) {
+      await clientFromEnv(process.env, { log, userId, channelId: '' }).publishFiles({ text, files });
+    }
+    return { imageBytes: buffer.length, detail: `試しで ${users.length}人へ送りました／${files.map(f => f.fileName).join('、')}` };
+  }
+
   const facilityUser = String(facility.lwUserId || '').trim();
   const facilityChannel = String(facility.lwChannelId || '').trim();
   const missing = missingSecrets(process.env, { hasFacilityChannel: !!(facilityUser || facilityChannel) });
@@ -151,7 +187,7 @@ async function sendImage({ facility, request, weekStart, buffer, size }) {
   }
 
   const client = clientFromEnv(process.env, { log, ...target });
-  const sent = await client.publishImage({ fileName, bytes: buffer, text });
+  const sent = await client.publishFiles({ text, files });
   return {
     imageBytes: buffer.length,
     detail: `送信しました／画像 ${size ? size.width + '×' + size.height : '?'}px／fileId ${String(sent.fileId).slice(0, 12)}…`
@@ -185,15 +221,20 @@ async function main() {
 
   let files = await listRequestFiles();
 
+  /* 試しの送信（--test-to-alerts）は、事業所と週の指定が要る。たまっている依頼は送らない（事業所のトークへ出てしまうため） */
+  if (TEST_TO_ALERTS && !(argOf('facility') && argOf('week'))) {
+    throw new Error('試しの送信には、事業所（--facility）と週（--week）の指定が要ります');
+  }
+
   /* ためし用：依頼ファイルが無くても、事業所と週を指定すれば動かせる */
-  if (!files.length && argOf('facility') && argOf('week')) {
+  if ((TEST_TO_ALERTS || !files.length) && argOf('facility') && argOf('week')) {
     const facilities = await repo.loadFacilities();
     const facility = facilities.find(f => f.id === argOf('facility'));
     if (!facility) throw new Error(`事業所「${argOf('facility')}」が見つかりません`);
     const request = createPublishRequest({
       facility,
       weekStart: argOf('week'),
-      requestedBy: '手動テスト'
+      requestedBy: TEST_TO_ALERTS ? '試しの送信' : '手動テスト'
     });
     log('（依頼ファイルは使わず、指定された事業所と週で作ります）');
     const result = await handleRequest(repo, store, request);

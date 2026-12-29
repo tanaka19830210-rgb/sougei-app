@@ -218,6 +218,7 @@ export function createLineWorksClient(options = {}) {
 
   const sendText = text => sendContent({ type: 'text', text });
   const sendImage = fileId => sendContent({ type: 'image', fileId });
+  const sendFile = fileId => sendContent({ type: 'file', fileId });
 
   return {
     getAccessToken,
@@ -225,6 +226,25 @@ export function createLineWorksClient(options = {}) {
     uploadFile,
     sendText,
     sendImage,
+    sendFile,
+
+    /* まとめて実行：本文 → ファイルを順に（画像は type:image、PDF などは type:file）。
+       files … [{ fileName, bytes, kind: 'image' | 'file', contentType }] */
+    async publishFiles({ text, files }) {
+      const ready = [];
+      /* 先に全部アップロードしてから送る（途中で失敗して、半分だけ届くのをへらす） */
+      for (const f of files) {
+        const attachment = await createAttachment(f.fileName);
+        const uploaded = await uploadFile({ uploadUrl: attachment.uploadUrl, fileName: f.fileName, bytes: f.bytes, contentType: f.contentType || (f.kind === 'file' ? 'application/octet-stream' : 'image/png') });
+        const fileId = uploaded.fileId || attachment.fileId;
+        if (!fileId) throw new Error(`アップロード（${f.fileName}）：ファイルIDが分かりませんでした`);
+        ready.push({ ...f, fileId });
+      }
+      if (text) await sendText(text);
+      for (const f of ready) await (f.kind === 'file' ? sendFile(f.fileId) : sendImage(f.fileId));
+      log(`送信しました（${ready.length}件：${ready.map(f => f.fileName).join('、')}）`);
+      return { fileIds: ready.map(f => f.fileId), fileId: ready.length ? ready[0].fileId : null };
+    },
 
     /* まとめて実行：本文 → 画像 の順で1回ずつ送る */
     async publishImage({ fileName, bytes, text }) {
