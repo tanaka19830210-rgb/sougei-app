@@ -7,7 +7,7 @@
 
 （node test/run.js とは別。openpyxl が要る）
 """
-import datetime, os, sys
+import datetime, io, os, sys
 import openpyxl
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -135,6 +135,29 @@ check('泊まりの表：部屋の番号は「1号室」から', d26[0]['room'] 
 check('泊まりの表：名前の段のメモは人として数えず、同じ部屋の人のメモにする', len(d28) == 1 and d28[0].get('note') == '9時迎え')
 mw = ia.month_weeks('2026-12')
 check('--month：その月にかかる週の月曜を、前後1週ずつ多く', mw[0] == datetime.date(2026, 11, 23) and mw[-1] == datetime.date(2027, 1, 4) and len(mw) == 7)
+
+# 月間予定表（活動予定表）：日付の行の下に 活動①〜④。内職ははずす。下の「プール予定表」は読まない
+wb = openpyxl.Workbook()
+ws = wb.active
+ws.title = '202701'
+ws.cell(1, 13, 'ふぃっと活動予定表')
+D = lambda m, d: datetime.datetime(2027 if m == 1 else 2026, m, d)
+for i, c in enumerate((2, 5, 8, 11, 14, 17, 20)):
+    ws.cell(4, c, D(12, 27 + i) if 27 + i <= 31 else D(1, i - 4))     # 12/27（日）〜 1/2（土）
+    ws.cell(9, c, D(1, 3 + i))                                        # 1/3（日）〜 1/9（土）
+for r, label in ((5, '活動①'), (6, '活動②'), (10, '活動①'), (11, '活動②'), (12, '活動③')):
+    ws.cell(r, 1, label)
+ws.cell(6, 17, '年末のそうじ')              # 1/1（金）＝この月の日
+ws.cell(5, 5, '12月の活動')                 # 12/28＝前の月の日。12月のシートが正なので読まない
+ws.cell(10, 5, 'クッキング'); ws.cell(11, 5, '内職'); ws.cell(12, 5, '西村(納品) AM')
+ws.cell(10, 8, '内職'); ws.cell(11, 8, '新年会')
+ws.cell(20, 13, 'プール予定表')
+ws.cell(22, 5, D(1, 4)); ws.cell(23, 1, '活動①'); ws.cell(23, 5, 'プールの日')
+buf = io.BytesIO(); wb.save(buf)
+acts = ia.read_activities(io.BytesIO(buf.getvalue()), [datetime.date(2027, 1, 4), datetime.date(2026, 12, 28)])
+check('活動予定表：その日の活動を読む・内職ははずす', acts['2027-01-04'] == {'1': ['クッキング', '西村(納品) AM'], '2': ['新年会']})
+check('活動予定表：前の月の日は読まない・下の別の表は読まない', acts['2026-12-28'] == {'5': ['年末のそうじ']})
+check('活動予定表：はずす言葉は変えられる', ia.read_activities(io.BytesIO(buf.getvalue()), [datetime.date(2027, 1, 4)], skip=('新年会',))['2027-01-04']['2'] == ['内職'])
 
 print('だめが %d 件' % fails if fails else 'すべて OK')
 sys.exit(1 if fails else 0)

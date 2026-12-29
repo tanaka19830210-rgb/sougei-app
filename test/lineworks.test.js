@@ -334,3 +334,26 @@ test('失敗の知らせ：送り先は 1対1（何人でも）＞ トークル�
   assert.equal(argOf(['--title', 'x', '--url', 'y'], 'url'), 'y');
   assert.equal(argOf(['--title'], 'title'), '');
 });
+
+/* 2026-12-29：半分ずつの画像2枚＋PDF を送る */
+test('配信：画像2枚と PDF。先に全部アップロードしてから、本文 → 画像 → 画像 → ファイル の順に送る', async () => {
+  const { c, calls } = client();
+  const result = await c.publishFiles({ text: '送迎表ができました', files: [
+    { fileName: 'a-1.png', bytes: Buffer.from('abc'), kind: 'image' },
+    { fileName: 'a-2.png', bytes: Buffer.from('abc'), kind: 'image' },
+    { fileName: 'a.pdf', bytes: Buffer.from('%PDF'), kind: 'file', contentType: 'application/pdf' }
+  ] });
+  /* トークン1 ＋（用意・アップロード）×3 ＋ 本文1 ＋ メッセージ3 */
+  assert.equal(calls.length, 11);
+  const sent = calls.slice(7).map(x => JSON.parse(x.init.body).content.type);
+  assert.deepEqual(sent, ['text', 'image', 'image', 'file']);
+  assert.equal(result.fileIds.length, 3);
+  assert.match(String(calls[6].init.body), /Content-Type: application\/pdf/);
+});
+
+import { halfRanges } from '../tools/publish/render.js';
+test('半分ずつの画像：6日は 月〜水・木〜土、7日は 月〜木・金〜日', () => {
+  assert.deepEqual(halfRanges([1, 2, 3, 4, 5, 6]), ['1-3', '4-6']);
+  assert.deepEqual(halfRanges([1, 2, 3, 4, 5, 6, 7]), ['1-4', '5-7']);
+  assert.deepEqual(halfRanges(null), ['1-3', '4-6']);
+});

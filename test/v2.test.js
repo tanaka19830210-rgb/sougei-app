@@ -327,3 +327,44 @@ test('連絡の文字の色：読みこみで残り、無い文の色は捨て�
   assert.ok(d.days[1].notes.includes('藤本様送迎なし'));
   assert.equal(d.days[1].noteColors['藤本様送迎なし'], 'red');
 });
+
+/* ---------- 2026-12-29：足す人の車えらび・はじめての組・月間予定表の活動 ---------- */
+import { chooseVan, checkTogether, applyActivities } from '../js/v2/attendance.js';
+
+test('足す人の車：最後に乗った車ではなく、いっしょに乗ってきた人がいる車を選ぶ', () => {
+  /* 森は、いつも川口・石田と同じ便。先々週までは v1、先週だけ（川口・石田がお休みで）v2 に乗った */
+  const old = k => week(k, w => { put(w, 1, 'v1', 'out', '森', '08:30'); put(w, 1, 'v1', 'out', '川口', '08:40'); put(w, 1, 'v1', 'out', '石田', '08:50'); put(w, 1, 'v2', 'out', '西村', '08:30'); });
+  const last = week('2026-11-09', w => { put(w, 1, 'v2', 'out', '森', '08:30'); put(w, 1, 'v2', 'out', '西村', '08:40'); });
+  const history = [last, old('2026-11-02'), old('2026-10-26'), old('2026-10-19')];
+  /* 今週：川口・石田は v2 に乗っている（車が入れかわった）。森を足す */
+  const now = week('2026-11-16', w => { put(w, 1, 'v2', 'out', '川口', '08:40'); put(w, 1, 'v2', 'out', '石田', '08:50'); put(w, 1, 'v1', 'out', '西村', '08:30'); });
+  assert.equal(chooseVan(now, history, '森', 1, 'out').van.id, 'v2');
+  /* これまで一度も乗っていない人は、決められない */
+  assert.equal(chooseVan(now, history, '岡田', 1, 'out'), null);
+  const a = att({ 1: [P('森'), P('川口'), P('石田'), P('西村')] });
+  const r = applyAttendance(now, a, history);
+  assert.equal(names(r.week, 1, 'v2', 'out'), '森,川口,石田');
+});
+
+test('注意：自動で足した人が、一度もいっしょになっていない人と同じ便なら知らせる', () => {
+  const old = k => week(k, w => { put(w, 1, 'v1', 'out', '森', '08:30'); put(w, 1, 'v1', 'out', '川口', '08:40'); put(w, 1, 'v2', 'out', '西村', '08:30'); });
+  const history = [old('2026-11-09'), old('2026-11-02')];
+  const now = week('2026-11-16', w => { put(w, 1, 'v2', 'out', '西村', '08:30'); w.days[1].trips.v2.out.rows.push({ name: '森', place: '', time: '08:40', flag: 'planned' }); put(w, 1, 'v1', 'out', '川口', '08:40'); });
+  const warns = checkTogether(now, history);
+  assert.equal(warns.length, 1);
+  assert.match(warns[0].text, /森様は、西村様と、この2週間いっしょの便になったことがありません/);
+  /* 人が自分で入れた札（しるし無し）には言わない */
+  delete now.days[1].trips.v2.out.rows[1].flag;
+  assert.equal(checkTogether(now, history).length, 0);
+});
+
+test('月間予定表の活動：連絡らんへ緑の字で足す。2回やっても増えない', () => {
+  const w = week('2026-11-16', x => { x.days[1].notes.push('森様休み'); });
+  const a = { weekStart: '2026-11-16', days: {}, activities: { 1: ['クッキング', '西村(納品) AM'], 3: ['新年会'] } };
+  const r = applyActivities(w, a);
+  assert.deepEqual(r.week.days[1].notes, ['森様休み', '【活動】クッキング', '【活動】西村(納品) AM']);
+  assert.equal(r.week.days[1].noteColors['【活動】クッキング'], 'green');
+  assert.deepEqual(r.week.days[3].notes, ['【活動】新年会']);
+  assert.equal(applyActivities(r.week, a).added.length, 0);
+  assert.equal(applyActivities(w, null).added.length, 0);
+});
