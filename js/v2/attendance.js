@@ -85,6 +85,57 @@ function lastRide(history, name, day, leg, place) {
 }
 
 /*
+  方面（2026-12-30）。利用予定のファイルの areas に { 名字: "広島市西区 己斐本町" } の形で入っている
+  （住所の一覧から、月曜の取りこみが町名までを写す。番地は持たない）。
+  乗る場所が書いてある札（利松・ぴいす など、自宅でない所）は、その場所を方面とする。
+  返すもの：{ city, town }。分からなければ null。
+*/
+export function areaOf(areas, row) {
+  const place = normText(row && row.place);
+  if (place && place !== '自宅') return { city: '', town: '場所:' + place };
+  const text = areas && areas[personKey(row && row.name)];
+  if (!text) return null;
+  const [city, ...rest] = String(text).trim().split(/\s+/);
+  return { city, town: city + ' ' + rest.join(' ') };
+}
+
+const cityOfRow = (areas, row) => { const a = areaOf(areas, row); return a && a.city ? a.city : ''; };
+
+/* これまでの表で、同じ便になったことのある「市区の組み合わせ」 */
+function seenCityPairs(past, areas) {
+  const seen = new Set();
+  past.forEach(w => DAY_NUMBERS.forEach(d => LEGS.forEach(leg => w.vans.forEach(v => {
+    const cities = [...new Set(w.days[d].trips[v.id][leg].rows.map(r => cityOfRow(areas, r)).filter(Boolean))];
+    cities.forEach(a => cities.forEach(b => seen.add(a + '|' + b)));
+  }))));
+  return seen;
+}
+
+/*
+  その便の中に、これまで同じ便になったことのない「市区の組み合わせ」があれば知らせる。
+  例：廿日市市の人と、広島市南区の人が同じ便（この8週間、その組み合わせの便は無かった）。
+  方面が分かっている人どうしだけを見る。過去の表が少ないときは言わない。
+*/
+export function checkAreas(week, history, areas) {
+  const warnings = [];
+  const past = (history || []).slice(0, LOOK_WEEKS);
+  if (!areas || past.length < TOGETHER_MIN_WEEKS) return warnings;
+  const cityOf = row => cityOfRow(areas, row);
+  const seen = seenCityPairs(past, areas);
+  DAY_NUMBERS.forEach(day => LEGS.forEach(leg => week.vans.forEach(v => {
+    const rows = week.days[day].trips[v.id][leg].rows.map(r => ({ name: personKey(r.name), city: cityOf(r) })).filter(x => x.city);
+    const told = new Set();
+    rows.forEach(a => rows.forEach(b => {
+      if (a.city >= b.city || seen.has(a.city + '|' + b.city) || told.has(a.city + '|' + b.city)) return;
+      told.add(a.city + '|' + b.city);
+      const side = c => rows.filter(x => x.city === c).map(x => x.name + '様').join('・');
+      warnings.push({ day, leg, vanId: v.id, kind: 'area', text: `${DAY_NAMES[day]}曜の${LEG_NAMES[leg]}（${v.name}）：${a.city}（${side(a.city)}）と ${b.city}（${side(b.city)}）が同じ便です。この${past.length}週間、この組み合わせの便はありませんでした` });
+    }));
+  })));
+  return warnings;
+}
+
+/*
   足す人を、どの車に乗せるかを選ぶ（2026-12-29）。
   前は「その人が最後に乗った車」だけで決めていたので、方面のちがう人と同じ便になることがあった。
   いまは、これまでの表から 2つを点にして、いちばん点の高い車にする：
@@ -94,8 +145,9 @@ function lastRide(history, name, day, leg, place) {
   返すもの：{ van, hit }（hit＝時刻や場所の手本にする、これまでの乗りかた）。決められなければ null。
 */
 const SELF_POINT = 1, TOGETHER_POINT = 2, SAME_DAY = 3, LOOK_WEEKS = 8, TOGETHER_MIN_WEEKS = 4;
+const SAME_TOWN_POINT = 20, SAME_CITY_POINT = 5;
 export function chooseVan(week, history, name, day, leg, place, tune) {
-  const t = { self: SELF_POINT, together: TOGETHER_POINT, sameDay: SAME_DAY, ...(tune || {}) };
+  const t = { self: SELF_POINT, together: TOGETHER_POINT, sameDay: SAME_DAY, town: SAME_TOWN_POINT, city: SAME_CITY_POINT, areas: null, ...(tune || {}) };
   const hit = lastRide(history, name, day, leg, place);
   if (!hit) return null;
   const now = ridersOn(week, day, leg);
@@ -116,13 +168,26 @@ export function chooseVan(week, history, name, day, leg, place, tune) {
       });
     });
   });
+  /* 方面（住所の町名）が分かっていれば、同じ町・同じ市区の人が今週いる車に点を足す */
+  const mine = areaOf(t.areas, { name, place: place || hit.row.place });
+  if (mine) now.forEach(other => {
+    const a = areaOf(t.areas, other.row);
+    if (!a) return;
+    if (a.town === mine.town) add(other.van.name, t.town);
+    else if (a.city && a.city === mine.city) add(other.van.name, t.city);
+  });
+  /* これまで同じ便になったことのない市区の組み合わせ（例：廿日市市と西区）になる車は選ばない。
+     そういう車しか無ければ、決めずに人にまかせる（「乗せる車が決まらない人」に出る） */
+  const past = (history || []).slice(0, LOOK_WEEKS);
+  const seen = mine && mine.city && past.length >= TOGETHER_MIN_WEEKS ? seenCityPairs(past, t.areas) : null;
+  const strange = v => !!seen && week.days[day].trips[v.id][leg].rows.some(r => { const c = cityOfRow(t.areas, r); return c && !seen.has(mine.city + '|' + c); });
   const order = week.vans
     .map(v => ({ van: v, point: points.get(normText(v.name)) || 0 }))
-    .filter(x => x.point > 0 && !isFull(week, x.van.id, day, leg))
+    .filter(x => x.point > 0 && !isFull(week, x.van.id, day, leg) && !strange(x.van))
     .sort((a, b) => b.point - a.point);
   if (order.length) return { van: order[0].van, hit };
   const van = vanByName(week, hit.van.name);
-  return van && !isFull(week, van.id, day, leg) ? { van, hit } : null;
+  return van && !isFull(week, van.id, day, leg) && !strange(van) ? { van, hit } : null;
 }
 
 /*
@@ -163,6 +228,7 @@ export function checkTogether(week, history) {
 export function applyAttendance(source, attendance, history, tune) {
   const week = clone(source);
   const removed = [], added = [], unplaced = [], moved = [];
+  tune = { areas: attendance && attendance.areas, ...(tune || {}) };
   if (!hasAttendance(attendance)) return { week, removed, added, unplaced, moved, used: false };
   const unknown = unknownDays(attendance);
 

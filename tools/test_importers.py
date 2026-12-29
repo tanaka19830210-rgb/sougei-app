@@ -159,5 +159,20 @@ check('活動予定表：その日の活動を読む・内職ははずす', acts
 check('活動予定表：前の月の日は読まない・下の別の表は読まない', acts['2026-12-28'] == {'5': ['年末のそうじ']})
 check('活動予定表：はずす言葉は変えられる', ia.read_activities(io.BytesIO(buf.getvalue()), [datetime.date(2027, 1, 4)], skip=('新年会',))['2027-01-04']['2'] == ['内職'])
 
+# 方面：住所の一覧から、市区と町名までを取り出す（番地は持たない）
+check('方面：番地を落として、市区と町名にする', ia.area_of('〒733-0000 広島県広島市西区己斐本町1丁目2-3') == '広島市西区 己斐本町')
+check('方面：廿日市市・五日市町大字の形', ia.area_of('廿日市市宮内4丁目1-1') == '廿日市市 宮内' and ia.area_of('広島市佐伯区五日市町大字美鈴園10') == '広島市佐伯区 美鈴園')
+wb = openpyxl.Workbook()
+ws = wb.active
+for c, h in enumerate(('No', '氏名', '住所', 'ファニー', 'ふいっと'), 1):
+    ws.cell(1, c, h)
+for r, row in enumerate(((1, '森　太郎', '広島市西区己斐本町1-2-3', '○', None), (2, '森　花子', '廿日市市宮内4丁目', None, '○'), (3, '川口 一郎', '広島市南区宇品神田2-1', '○', None), (4, '石田 二郎', '広島市中区江波南1-1', '○', None), (5, '石田 三郎', '広島市中区光南2-2', '○', None)), 2):
+    for c, v in enumerate(row, 1):
+        ws.cell(r, c, v)
+buf = io.BytesIO(); wb.save(buf)
+people = ia.read_areas(io.BytesIO(buf.getvalue()), 'ファニー')
+got = ia.areas_for(people, [{'name': '森 太郎', 'family': '森'}, {'name': '川口 一郎', 'family': '川口'}, {'name': '石田', 'family': '石田'}, {'name': '西村 四郎', 'family': '西村'}])
+check('方面：その事業所の人だけ・氏名が合う人・名字が2人いて決まらない人は入れない', got == {'森': '広島市西区 己斐本町', '川口': '広島市南区 宇品神田'})
+
 print('だめが %d 件' % fails if fails else 'すべて OK')
 sys.exit(1 if fails else 0)
