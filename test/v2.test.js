@@ -348,11 +348,13 @@ test('足す人の車：最後に乗った車ではなく、いっしょに乗�
 
 test('注意：自動で足した人が、一度もいっしょになっていない人と同じ便なら知らせる', () => {
   const old = k => week(k, w => { put(w, 1, 'v1', 'out', '森', '08:30'); put(w, 1, 'v1', 'out', '川口', '08:40'); put(w, 1, 'v2', 'out', '西村', '08:30'); });
-  const history = [old('2026-11-09'), old('2026-11-02')];
+  const history = [old('2026-11-09'), old('2026-11-02'), old('2026-10-26'), old('2026-10-19')];
+  /* 過去の表が少ない（4週より少ない）ときは、材料が足りないので言わない */
+  assert.equal(checkTogether(week('2026-11-16', w => { w.days[1].trips.v2.out.rows.push({ name: '西村', place: '', time: '08:30' }, { name: '森', place: '', time: '08:40', flag: 'planned' }); }), history.slice(0, 2)).length, 0);
   const now = week('2026-11-16', w => { put(w, 1, 'v2', 'out', '西村', '08:30'); w.days[1].trips.v2.out.rows.push({ name: '森', place: '', time: '08:40', flag: 'planned' }); put(w, 1, 'v1', 'out', '川口', '08:40'); });
   const warns = checkTogether(now, history);
   assert.equal(warns.length, 1);
-  assert.match(warns[0].text, /森様は、西村様と、この2週間いっしょの便になったことがありません/);
+  assert.match(warns[0].text, /森様は、西村様と、この4週間いっしょの便になったことがありません/);
   /* 人が自分で入れた札（しるし無し）には言わない */
   delete now.days[1].trips.v2.out.rows[1].flag;
   assert.equal(checkTogether(now, history).length, 0);
