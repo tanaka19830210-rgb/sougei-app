@@ -13,6 +13,7 @@
 --only-next を付けると来週の1つだけ（今週の表はもう完成しているため）。
 --ahead 2 を付けると、来週にくわえて再来週も読む（毎週月曜の自動の取りこみは --only-next --ahead 2）。
 --activities を付けると、月間予定表（活動予定表）からその日の活動も読んで、同じファイルの activities に入れる。
+--areas を付けると、住所の一覧（利用者情報_統合一覧）から、その週に利用する人の方面（市区と町名まで）を areas に入れる。
 本物のお名前が入るので、出力先は「非公開のデータ用リポジトリ」にしてください。
 
 シートの読みかた（月ごとのシート「202611」など）：
@@ -342,6 +343,53 @@ def read_activities(source, week_starts, skip=ACTIVITY_SKIP):
 
 
 # ------------------------------------------------------------
+# 方面（住所の一覧から、市区と町名までを取り出す。番地は持たない）
+#   一覧の形：1行目が見出し（氏名・住所・事業所ごとの列）。事業所の列に何か入っていれば、その事業所の利用者。
+# ------------------------------------------------------------
+def area_of(address):
+    """「広島県広島市西区己斐本町1丁目2-3」→「広島市西区 己斐本町」。読めなければ None"""
+    a = re.sub(r'^\s*(〒?\d{3}-?\d{4})?\s*(広島県)?\s*', '', norm(address))
+    m = re.match(r'(広島市.{1,3}区|廿日市市|.{2,4}?市|.{1,4}?郡.{1,4}?町)\s*(.*)', a)
+    if not m:
+        return None
+    town = re.split(r'[0-9一二三四五六七八九十]+丁目|[0-9]|番地|−|-', m.group(2))[0].strip()
+    town = re.sub(r'^五日市町(大字)?|^五日市大字', '', town) or town      # 「五日市町大字美鈴園」→「美鈴園」
+    return (m.group(1) + ' ' + town).strip()
+
+
+def read_areas(source, column=None):
+    """[(氏名のすき間なし, 方面)] を返す。column（事業所の列の見出し）があれば、その事業所の人だけ"""
+    rows = next(iter(book_grids(source).values()))
+    head = {norm(h): i for i, h in enumerate(rows[0]) if h}
+    if '氏名' not in head or '住所' not in head:
+        raise SystemExit('住所の一覧に「氏名」「住所」の見出しがありません')
+    if column and norm(column) not in head:
+        raise SystemExit('住所の一覧に「%s」の列がありません' % column)
+    out = []
+    for r in rows[1:]:
+        if column and r[head[norm(column)]] in (None, ''):
+            continue
+        area = area_of(r[head['住所']])
+        if r[head['氏名']] and area:
+            out.append((compact(r[head['氏名']]), area))
+    return out
+
+
+def areas_for(people, entries):
+    """その週に利用する人（entries）の {名字: 方面}。氏名がぴったり合う人、無ければ名字で1人に決まる人だけ"""
+    out = {}
+    for e in entries:
+        family = norm(e.get('family'))
+        full = compact(e.get('name'))
+        if not family or family in out:
+            continue
+        hit = [a for n, a in people if n == full] or [a for n, a in people if n.startswith(compact(family))]
+        if len(set(hit)) == 1:
+            out[family] = hit[0]
+    return out
+
+
+# ------------------------------------------------------------
 # Dropbox から取りよせる
 # ------------------------------------------------------------
 def http(url, data=None, headers=None):
@@ -396,6 +444,8 @@ def main():
     ap.add_argument('--ahead', type=int, default=1, help='来週から、なん週さきまで読むか（1＝来週だけ、2＝再来週も）')
     ap.add_argument('--activities', help='月間予定表（活動予定表）：Dropbox の id か場所。--xlsx のときは手もとのファイル')
     ap.add_argument('--activities-skip', action='append', help='活動から、はずす言葉（生産活動）。書かなければ「内職」')
+    ap.add_argument('--areas', help='住所の一覧（利用者情報_統合一覧）：Dropbox の id か場所。--xlsx のときは手もとのファイル')
+    ap.add_argument('--areas-column', help='住所の一覧の、その事業所の列の見出し（「ファニー」など）')
     ap.add_argument('--month', action='append', help='その月にかかる週をぜんぶ読む（YYYY-MM）。ショートステイの1か月の表に使う。2つ書けば2か月ぶん')
     ap.add_argument('--today', help='たしかめ用：今日の日付（YYYY-MM-DD）。ふつうは付けない')
     a = ap.parse_args()
@@ -420,6 +470,12 @@ def main():
             activities = read_activities(a.activities if a.xlsx else dropbox_download(a.activities), starts, a.activities_skip or ACTIVITY_SKIP)
         except (SystemExit, Exception) as e:
             activities_error = '月間予定表を読めませんでした：%s' % e
+    people = None
+    if a.areas:
+        try:
+            people = read_areas(a.areas if a.xlsx else dropbox_download(a.areas), a.areas_column)
+        except (SystemExit, Exception) as e:
+            activities_error = (activities_error + ' ／ ' if activities_error else '') + '住所の一覧を読めませんでした：%s' % e
 
     folder = os.path.join(a.out, 'data', a.facility, 'attendance')
     os.makedirs(folder, exist_ok=True)
@@ -429,6 +485,8 @@ def main():
         if a.activities and not activities_error:
             w['activities'] = activities.get(w['weekStart'], {})
             w['activitiesReadAt'] = now.isoformat(timespec='minutes')
+        if people is not None:
+            w['areas'] = areas_for(people, [e for d in w['days'].values() for e in d])
         count = sum(1 for d in w['days'].values() for e in d if not e.get('absent'))
         if w.get('missing') and not count:
             print('%s の週：その月のシートがまだ無いので、とばしました' % w['weekStart'])

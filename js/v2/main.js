@@ -20,7 +20,7 @@ const lastDay = () => Math.max(...M.DAY_NUMBERS);
 import { escapeHtml } from '../core/html.js';
 import * as M from './model.js';
 import { buildDraft } from './draft.js';
-import { applyAttendance, applyActivities, checkAttendance, checkTogether, hasAttendance, unknownDays, expectedOn, attendanceToText } from './attendance.js';
+import { applyAttendance, applyActivities, checkAttendance, checkTogether, checkAreas, hasAttendance, unknownDays, expectedOn, attendanceToText } from './attendance.js';
 import { askAi } from './ai.js';
 import { createBoard } from './board.js';
 import { createPublishRequest } from '../core/publishRequest.js';
@@ -93,7 +93,7 @@ const wakuListHtml = () => `<div class="wakulist"><b>札のわくの意味</b>${
 
 function draw() {
   const showing = app.preview ? app.preview.week : app.week;
-  const warnings = [...M.checkWeek(showing, app.roster), ...checkAttendance(showing, app.attendance), ...checkTogether(showing, app.history)];
+  const warnings = [...M.checkWeek(showing, app.roster), ...checkAttendance(showing, app.attendance), ...checkTogether(showing, app.history), ...checkAreas(showing, app.history, app.attendance && app.attendance.areas)];
   app.board.render({ week: showing, warnings, changes: app.preview ? app.preview.changes : [], locked: !!app.preview, roster: app.roster, days: app.renderDays });
   $('weeklabel').textContent = weekShortLabel(app.weekKey, lastDay());
   /* 作るのは今週・来週・再来週。どれを開いているかを、ボタンの色で示す */
@@ -245,7 +245,8 @@ async function openWeek(key) {
       app.dirty = false;
       strip('');
     } else {
-      const draft = buildDraft({ facilityId: app.facility.id, weekStart: key, history });
+      /* 方面（住所の町名）が利用予定のファイルに入っていれば、戻す人・足す人の車えらびに使う */
+      const draft = buildDraft({ facilityId: app.facility.id, weekStart: key, history, tune: { areas: attendance && attendance.areas } });
       const fitted = applyAttendance(draft.week, attendance, history);
       app.week = applyActivities(fitted.week, attendance).week;
       app.dirty = !!draft.summary.copiedFrom;

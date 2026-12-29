@@ -90,6 +90,11 @@ jobs:
                   cmd += ['--activities', s['activities']]
                   for word in s.get('activitiesSkip') or []:
                       cmd += ['--activities-skip', word]
+              # 住所の一覧がある事業所は、方面（市区と町名まで）も読む。areasColumn＝一覧の中の、その事業所の列の見出し
+              if s.get('areas'):
+                  cmd += ['--areas', s['areas']]
+                  if s.get('areasColumn'):
+                      cmd += ['--areas-column', s['areasColumn']]
               r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace')
               print(r.stdout, end='', flush=True)
               if r.returncode != 0:

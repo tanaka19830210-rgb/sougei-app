@@ -370,3 +370,32 @@ test('月間予定表の活動：連絡らんへ緑の字で足す。2回やっ�
   assert.equal(applyActivities(r.week, a).added.length, 0);
   assert.equal(applyActivities(w, null).added.length, 0);
 });
+
+/* ---------- 2026-12-30：方面（住所の町名） ---------- */
+import { areaOf, checkAreas } from '../js/v2/attendance.js';
+
+test('方面：場所の書いてある札は場所を、無ければ住所の町名を方面にする', () => {
+  const areas = { 森: '広島市西区 己斐本町' };
+  assert.deepEqual(areaOf(areas, { name: '森', place: '' }), { city: '広島市西区', town: '広島市西区 己斐本町' });
+  assert.deepEqual(areaOf(areas, { name: '森', place: 'ホームA' }), { city: '', town: '場所:ホームA' });
+  assert.equal(areaOf(areas, { name: '岡田', place: '' }), null);
+  assert.equal(areaOf(null, { name: '森', place: '' }), null);
+});
+
+test('方面：これまで同じ便になったことのない市区の組み合わせは、選ばず・知らせる', () => {
+  const areas = { 森: '廿日市市 宮内', 川口: '廿日市市 阿品', 石田: '広島市西区 己斐本町', 西村: '広島市西区 高須' };
+  /* これまで：v1 は廿日市市の2人、v2 は西区の2人。森は月曜だけ v1、火曜は乗っていない */
+  const old = k => week(k, w => { put(w, 1, 'v1', 'out', '森', '08:30'); put(w, 1, 'v1', 'out', '川口', '08:40'); put(w, 1, 'v2', 'out', '石田', '08:30'); put(w, 1, 'v2', 'out', '西村', '08:40'); put(w, 2, 'v2', 'out', '石田', '08:30'); });
+  const history = ['2026-11-09', '2026-11-02', '2026-10-26', '2026-10-19'].map(old);
+  /* 今週の月曜：v1 に西区の石田が乗っている（川口はお休み）。森を足すと、最後に乗った v1 は「廿日市市×西区」になる */
+  const now = week('2026-11-16', w => { put(w, 1, 'v1', 'out', '石田', '08:30'); });
+  assert.equal(chooseVan(now, history, '森', 1, 'out', '', {}).van.id, 'v1', '方面を知らなければ、これまでの車へ');
+  assert.equal(chooseVan(now, history, '森', 1, 'out', '', { areas }), null, '方面を知っていれば、決めずに人にまかせる');
+  /* 人が自分で同じ便にしたときは、注意に出す */
+  put(now, 1, 'v1', 'out', '森', '08:40');
+  const warns = checkAreas(now, history, areas);
+  assert.equal(warns.length, 1);
+  assert.match(warns[0].text, /広島市西区（石田様）と 廿日市市（森様）が同じ便です。この4週間、この組み合わせの便はありませんでした/);
+  assert.equal(checkAreas(now, history, null).length, 0);
+  assert.equal(checkAreas(now, history.slice(0, 2), areas).length, 0, '過去の表が少ないときは言わない');
+});
