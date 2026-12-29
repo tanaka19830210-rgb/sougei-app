@@ -93,7 +93,7 @@ function lastRide(history, name, day, leg, place) {
   同じ曜日は重く、新しい週ほど重く数える。満席の車は選ばない。
   返すもの：{ van, hit }（hit＝時刻や場所の手本にする、これまでの乗りかた）。決められなければ null。
 */
-const SELF_POINT = 1, TOGETHER_POINT = 2, SAME_DAY = 3, LOOK_WEEKS = 8;
+const SELF_POINT = 1, TOGETHER_POINT = 2, SAME_DAY = 3, LOOK_WEEKS = 8, TOGETHER_MIN_WEEKS = 4;
 export function chooseVan(week, history, name, day, leg, place, tune) {
   const t = { self: SELF_POINT, together: TOGETHER_POINT, sameDay: SAME_DAY, ...(tune || {}) };
   const hit = lastRide(history, name, day, leg, place);
@@ -132,7 +132,7 @@ export function chooseVan(week, history, name, day, leg, place, tune) {
 export function checkTogether(week, history) {
   const warnings = [];
   const past = (history || []).slice(0, LOOK_WEEKS);
-  if (past.length < 2) return warnings;
+  if (past.length < TOGETHER_MIN_WEEKS) return warnings;      /* 材料が少ないと、ふつうの組まで「はじめて」になる */
   const met = new Set(), known = new Set();
   past.forEach(w => DAY_NUMBERS.forEach(d => LEGS.forEach(leg => {
     const byVan = new Map();

@@ -171,7 +171,11 @@ function attendanceWords(r) {
 function whenWords(iso) {
   const t = iso ? new Date(iso) : null;
   if (!t || isNaN(t)) return '';
-  return `${t.getMonth() + 1}/${t.getDate()}（${'日月火水木金土'[t.getDay()]}）${t.getHours()}:${String(t.getMinutes()).padStart(2, '0')}`;
+  /* 端末の時計の設定によらず、いつも日本の時刻で出す */
+  const p = {};
+  new Intl.DateTimeFormat('ja-JP', { timeZone: 'Asia/Tokyo', month: 'numeric', day: 'numeric', weekday: 'short', hour: 'numeric', minute: '2-digit', hour12: false })
+    .formatToParts(t).forEach(x => { p[x.type] = x.value; });
+  return `${p.month}/${p.day}（${p.weekday}）${Number(p.hour) % 24}:${p.minute}`;
 }
 
 function readAtLabel() {
