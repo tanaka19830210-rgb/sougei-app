@@ -123,7 +123,7 @@ function draw() {
     const drvText = (drv.am || drv.pm) ? `${escapeHtml(drv.am || '－')}／${escapeHtml(drv.pm || '－')}` : '運転手';
     const body = !day.known ? '<div class="unknown">利用予定が、まだありません</div>'
       : day.am.map(l => lineHtml(l, warnKeys)).join('')
-        + (day.am.length && day.pm.length ? '<div class="gap"></div>' : '')   /* 午前（送）と午後（迎）の間も1行あける */
+        + (day.am.length && day.pm.length ? '<div class="gap"></div>' : '')   /* 送と迎の間も1行あける */
         + day.pm.map(l => lineHtml(l, warnKeys)).join('')
         + (day.stays.length ? (day.am.length + day.pm.length ? '<div class="gap"></div>' : '') + day.stays.map(s => `<div class="mn st" data-key="${escapeHtml(S.legKey(s))}"><i class="mk t">泊</i><span>${escapeHtml(s.name)}</span></div>`).join('') : '');
     const wd = S.toDate(key).getDay();
@@ -186,11 +186,12 @@ function choiceValue(id) {
   return b.hasAttribute('data-typ') ? $(id + '-in').value.trim() : b.dataset.v;
 }
 
-/* 時刻：その人のいつもの時刻はボタンで。ほかは5分きざみの選択らんから */
+/* 時刻：その人のいつもの時刻はボタンで。ほかは5分きざみの選択らんから。
+   送も迎も同じ幅（7:00〜18:00）。午前の迎え・午後の送りもあるので、午前・午後では分けない（2026-12-30） */
 function timeRange(k) {
   const r = app.facility.timeRange && app.facility.timeRange[k === 's' ? 'out' : 'ret'];
   const ok = Array.isArray(r) && r.length === 2;
-  return ok ? r.map(S.normTime) : (k === 's' ? ['8:00', '11:30'] : ['14:30', '17:30']);
+  return ok ? r.map(S.normTime) : ['7:00', '18:00'];
 }
 function timeOptions(k, current) {
   const [from, to] = timeRange(k).map(t => { const [h, m] = t.split(':').map(Number); return h * 60 + m; });
@@ -206,7 +207,7 @@ function findLeg(key) {
 }
 
 /* 1行を直す・足すための入力らん。
-   種類は 送（午前・当社の車）／迎（午後・当社の車）／無（当社はしない）／泊（連泊の途中）。
+   種類は 送（帰る日・当社の車）／迎（来る日・当社の車）／無（当社はしない）／泊（連泊の途中）。
    item が null なら「足す」（だれの行かを選ぶところから） */
 const KINDS = ['送', '迎', '無', '泊'];
 const kindOf = l => (l.mode === 'stay' ? '泊' : l.mode === 'none' ? '無' : l.k === 's' ? '送' : '迎');
@@ -228,7 +229,7 @@ function legForm(date, item) {
     ${isNew ? `<label>だれ</label>${choiceHtml('f-person', people.map(p => p.name), '', { typing: '名前（利用予定に無い人）' })}` : ''}
     <label>種類</label>
     ${choiceHtml('f-kind', KINDS, isNew ? '' : kindOf(base))}
-    <div id="f-halfbox"><label>午前・午後</label>${choiceHtml('f-half', ['午前', '午後'], base.k === 's' ? '午前' : '午後')}</div>
+    <div id="f-halfbox"><label>送り・迎え</label>${choiceHtml('f-half', ['送り', '迎え'], base.k === 's' ? '送り' : '迎え')}</div>
     <div id="f-carbox"><label id="f-placelabel">行き先</label><div id="f-placewrap"></div></div>
     <div id="f-nonebox"><label>だれが送り迎えするか</label><div id="f-whowrap"></div></div>
     <div id="f-timebox"><label>時刻</label><div id="f-quickwrap"></div>
@@ -237,10 +238,11 @@ function legForm(date, item) {
     <div class="row">${isNew ? '' : '<button class="btn2 danger" id="f-del" type="button">この行を消す</button>'}<div class="grow"></div><button class="btn2" id="f-cancel" type="button">やめる</button><button class="btn2 go" id="f-ok" type="button">決定</button></div>`);
 
   const kind = () => choiceValue('f-kind');
-  const half = () => (kind() === '送' ? 's' : kind() === '迎' ? 'm' : choiceValue('f-half') === '午前' ? 's' : 'm');
+  const half = () => (kind() === '送' ? 's' : kind() === '迎' ? 'm' : choiceValue('f-half') === '送り' ? 's' : 'm');
   let place = base.mode === 'car' ? base.place : '';
   let whoV = base.mode === 'none' ? base.who : '';
   let time = base.time;
+  let lastK = '';
   const fill = () => {
     const kd = kind(), k = half();
     $('f-halfbox').style.display = kd === '無' ? '' : 'none';
@@ -260,9 +262,10 @@ function legForm(date, item) {
     $('f-who-in').oninput = () => { whoV = choiceValue('f-who'); };
     const mode = kd === '無' ? 'none' : 'car';
     const uTimes = usualFor(k, mode, 'time');
-    if (time && (S.minutesOf(time) < 12 * 60) !== (k === 's')) time = '';
+    if (lastK && lastK !== k) time = '';      /* 送⇔迎 を変えたら、前の時刻は使わない */
+    lastK = k;
     if (!time && isNew) time = uTimes[0] || '';
-    const quick = [...new Set([...uTimes, ...usualFor(k, mode === 'car' ? 'none' : 'car', 'time')])].filter(t => (S.minutesOf(t) < 12 * 60) === (k === 's')).slice(0, 5);
+    const quick = [...new Set([...uTimes, ...usualFor(k, mode === 'car' ? 'none' : 'car', 'time')])].slice(0, 5);
     $('f-quickwrap').innerHTML = quick.length ? choiceHtml('f-quick', quick, time, { usual: uTimes[0] || '' }) : '';
     $('f-time').innerHTML = '<option value="">--:--</option>' + timeOptions(k, time).map(v => `<option value="${v}"${v === time ? ' selected' : ''}>${v}</option>`).join('');
     if (quick.length) bindChoice('f-quick', () => { time = choiceValue('f-quick'); $('f-time').value = time; });
@@ -314,8 +317,8 @@ function editDriver(date) {
   const d = S.toDate(date);
   openSheet(`
     <h3>${S.shortDate(date)}（${S.DAY_NAMES[d.getDay()]}）の運転手</h3>
-    <label>午前（送）</label>${choiceHtml('f-am', [...names, 'なし'], cur.am || 'なし', { typing: '運転手の名前' })}
-    <label>午後（迎）</label>${choiceHtml('f-pm', [...names, 'なし'], cur.pm || 'なし', { typing: '運転手の名前' })}
+    <label>送り</label>${choiceHtml('f-am', [...names, 'なし'], cur.am || 'なし', { typing: '運転手の名前' })}
+    <label>迎え</label>${choiceHtml('f-pm', [...names, 'なし'], cur.pm || 'なし', { typing: '運転手の名前' })}
     <div class="row"><div class="grow"></div><button class="btn2" id="f-cancel" type="button">やめる</button><button class="btn2 go" id="f-ok" type="button">決定</button></div>`);
   bindChoice('f-am'); bindChoice('f-pm');
   $('f-cancel').onclick = closeSheet;

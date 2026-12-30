@@ -61,7 +61,7 @@
       "printTitle": "八幡が丘送迎表（見本）",
       "days": [1, 2, 3, 4, 5, 6, 7],
       "legNames": { "out": "送り出し", "ret": "迎え" },
-      "timeRange": { "out": ["08:00", "11:30"], "ret": ["14:30", "17:30"] },
+      "timeRange": { "out": ["07:00", "18:00"], "ret": ["07:00", "18:00"] },
       "startTimes": { "out": "08:30", "ret": "15:00" },
       "stepMinutes": 5,
       "areas": {},

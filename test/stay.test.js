@@ -197,7 +197,7 @@ test('注意：定員・同じ時刻に別の場所・部屋の入れかわり�
   set('高橋', 'm', { time: '16:00' });
   const month = S.buildMonth({ ym: '2026-12', attendance: att, doc, usual: S.createUsual() });
   const texts = S.checkMonth(month, { seats: 4 }).map(w => w.text);
-  assert.ok(texts.some(t => t.includes('12/8 午後：送迎車に5人（定員4人）')), texts.join('\n'));
+  assert.ok(texts.some(t => t.includes('12/8 迎え：送迎車に5人（定員4人）')), texts.join('\n'));
   assert.ok(texts.some(t => t.includes('15:30：同じ時刻に別の場所') && t.includes('ホームA・ホームB')));
   assert.ok(texts.some(t => t.includes('部屋3：岡田様が出る（15:40）前に、小林様が着きます（15:35）')));
   assert.ok(texts.some(t => /時刻がまだ入っていない行が \d+ あります/.test(t)), '時刻なしの行は、まとめて1つの注意にする');
@@ -207,6 +207,18 @@ test('注意：定員・同じ時刻に別の場所・部屋の入れかわり�
   const saved = S.normalizeDoc({ legs: { ...doc.legs, '2026-12-08|木下|m': { mode: 'car', time: '15:00', place: '自宅' } } }, { facilityId: 'yahatagaoka', ym: '2026-12' });
   const changed = S.checkMonth(S.buildMonth({ ym: '2026-12', attendance: att, doc: saved, usual: S.createUsual() }), { seats: 9, savedDoc: saved });
   assert.ok(changed.some(w => w.kind === 'new' && w.text.includes('藤井様（迎）')));
-  assert.ok(changed.some(w => w.kind === 'gone' && w.text.includes('木下様（午後）')));
+  assert.ok(changed.some(w => w.kind === 'gone' && w.text.includes('木下様（迎え）')));
   assert.ok(!changed.some(w => w.text.includes('定員')));
+});
+
+test('午前の迎え・午後の送りも、そのまま 迎・送 として出て、保存しても変わらない', () => {
+  const doc = S.emptyDoc('yahatagaoka', '2026-12');
+  doc.legs['2026-12-10|井上|m'] = { mode: 'car', time: '10:00', place: '自宅', who: '' };
+  doc.legs['2026-12-12|井上|s'] = { mode: 'car', time: '15:00', place: '自宅', who: '' };
+  const month = S.buildMonth({ ym: '2026-12', attendance: S.mergeAttendance([WEEK]), doc, usual: S.createUsual() });
+  assert.deepEqual(month.days.get('2026-12-10').pm.filter(l => l.name === '井上').map(l => [l.k, l.time]), [['m', '10:00']]);
+  assert.deepEqual(month.days.get('2026-12-12').am.filter(l => l.name === '井上').map(l => [l.k, l.time]), [['s', '15:00']]);
+  const saved = S.docForSave(doc, month);
+  assert.equal(saved.legs['2026-12-10|井上|m'].time, '10:00');
+  assert.equal(saved.legs['2026-12-12|井上|s'].time, '15:00');
 });
