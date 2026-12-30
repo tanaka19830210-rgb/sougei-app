@@ -15,6 +15,7 @@ import { callGate } from '../store/gateStore.js';
 import { createRepository } from '../store/repository.js';
 import { createPublishRequest } from '../core/publishRequest.js';
 import { escapeHtml } from '../core/html.js';
+import { pickFacility, pageUrl } from '../core/facilityPick.js';
 import * as S from './model.js';
 
 const $ = id => document.getElementById(id);
@@ -29,6 +30,17 @@ const app = {
   ym: '', doc: null, savedDoc: null, attendance: new Map(), usual: S.createUsual(),
   month: null, warnings: [], dirty: false, undo: [], shas: new Map()
 };
+
+/* 見るだけの事業所か（GAS が事業所の一覧に readOnly を付ける。保存と送信は GAS でも断る） */
+const viewOnly = () => !!(app.facility && app.facility.readOnly);
+const VIEW_TEXT = 'この事業所は見るだけです。直すのは、その事業所のアカウントでおねがいします';
+function showMode() {
+  const badge = $('modebadge');
+  document.body.classList.toggle('viewonly', viewOnly());
+  badge.textContent = viewOnly() ? '見るだけ' : app.store.mode === 'local' ? 'お試し' : '';
+  badge.hidden = !badge.textContent;
+  badge.className = 'badge' + (badge.hidden ? '' : ' local');
+}
 
 /* ---------- 小さな道具 ---------- */
 let toastTimer = null;
@@ -90,6 +102,7 @@ async function openMonth(ym) {
     rebuild();
     const known = [...app.month.days.values()].some(d => d.inMonth && d.known);
     if (!known) strip('この月の利用予定が、まだ読みこまれていません。', 'warn');
+    else if (viewOnly() && !app.savedDoc) strip('<b>この月は、まだ保存されていません。</b>いま見えているのは、アプリが作った下書きです。決まった送迎ではありません。', 'warn');
   } catch (e) {
     console.error(e);
     if (loginAgainIfNeeded(e)) return;
@@ -153,6 +166,7 @@ function showWarnings() {
 
 /* ---------- 直す ---------- */
 function commit(change) {
+  if (viewOnly()) { toast(VIEW_TEXT, 'warn'); return; }
   app.undo.push(clone(app.doc));
   if (app.undo.length > 40) app.undo.shift();
   change(app.doc);
@@ -332,7 +346,7 @@ function editDriver(date) {
 
 /* ---------- 保存 ---------- */
 async function save() {
-  if (!app.dirty) return;
+  if (!app.dirty || viewOnly()) return;
   const path = stayPath(app.facility.id, app.ym);
   const data = { ...S.docForSave(app.doc, app.month), updatedAt: new Date().toISOString(), updatedBy: app.config.editorName || '' };
   const name = app.facility.shortName || app.facility.name;
@@ -356,6 +370,7 @@ async function save() {
    それを合図に GitHub Actions が、この月のカレンダーを画像（A4よこ）にして送る。
    ファイル名の日付は「その月の1日」（GAS は 事業所-日付-時刻.json の形だけ通す） */
 async function sendToLineWorks() {
+  if (viewOnly()) { toast(VIEW_TEXT, 'warn'); return; }
   if (app.store.mode === 'local') { toast('お試しモードでは送れません', 'warn'); return; }
   if (app.dirty) {
     if (!window.confirm('まだ保存していない変更があります。保存してから送りますか？')) return;
@@ -436,10 +451,7 @@ export async function start() {
     if (!app.gate) { showLogin(''); return; }
   }
   app.store = createStore(app.config, { local: trial, gate: useGate ? { url: GATE.url, session: currentSession } : null });
-  const badge = $('modebadge');
-  badge.textContent = app.store.mode === 'local' ? 'お試し' : '';
-  badge.hidden = app.store.mode !== 'local';
-  badge.className = 'badge' + (app.store.mode === 'local' ? ' local' : '');
+  showMode();
 
   try {
     app.facilities = await createRepository(app.store).loadFacilities();
@@ -449,11 +461,14 @@ export async function start() {
     return;
   }
   if (!app.facilities.length) { strip('事業所の一覧（data/facilities.json）が読めませんでした。設定を確かめてください。', 'error'); return; }
-  /* お試し・配信用の撮影では、?f=事業所 で直接開ける（ログインしたときは、見られる事業所だけ） */
-  app.facility = (trial && app.facilities.find(f => f.id === params.get('f'))) ||app.facilities.find(f => f.id === app.config.facilityId) || app.facilities[0];
+  /* ?f=事業所 で直接開ける（一覧には、見られる事業所しか入っていない） */
+  app.facility = pickFacility(app.facilities, { asked: params.get('f'), remembered: app.config.facilityId });
   /* 1か月の画面を使うのは、設定に view:"stay" と書いてある事業所だけ。ほかは、いつもの週の画面へ */
   if (app.facility.view !== 'stay') { location.replace('index.html' + location.search); return; }
 
+  /* お試し・画像づくりのほかは、?f= を残さない（開きなおしたら自分の事業所へもどるように） */
+  if (!trial && params.has('f')) { params.delete('f'); history.replaceState(null, '', location.pathname + (String(params) ? '?' + params : '')); }
+  showMode();
   $('facility').innerHTML = app.facilities.map(f => `<option value="${escapeHtml(f.id)}">${escapeHtml(f.shortName || f.name)}</option>`).join('');
   $('facility').value = app.facility.id;
   $('facility').classList.toggle('fixed', app.facilities.length === 1);
@@ -461,9 +476,10 @@ export async function start() {
   $('facility').onchange = async () => {
     if (!(await leaveOk())) { $('facility').value = app.facility.id; return; }
     const next = app.facilities.find(f => f.id === $('facility').value);
-    try { app.config = saveConfig({ ...app.config, facilityId: next.id }); } catch (e) { /* 覚えられなくても動く */ }
-    if (next.view !== 'stay') { app.dirty = false; location.href = 'index.html' + location.search; return; }
+    if (!next.readOnly) try { app.config = saveConfig({ ...app.config, facilityId: next.id }); } catch (e) { /* 覚えられなくても動く */ }
+    if (next.view !== 'stay') { app.dirty = false; location.href = pageUrl('index.html', location.search, next.id); return; }
     app.facility = next;
+    showMode();
     openMonth(app.ym);
   };
   const go = async ym => { if (ym !== app.ym && await leaveOk()) openMonth(ym); };
@@ -475,6 +491,7 @@ export async function start() {
   $('print').onclick = () => window.print();
   $('warn').onclick = showWarnings;
   $('cal').addEventListener('click', e => {
+    if (viewOnly()) { if (e.target.closest('.mn,.dv')) toast(VIEW_TEXT, 'warn'); return; }
     const plus = e.target.closest('[data-add]');
     if (plus) { legForm(plus.dataset.add, null); return; }
     const line = e.target.closest('.mn[data-key]');

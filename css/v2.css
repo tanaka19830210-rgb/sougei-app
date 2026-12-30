@@ -132,6 +132,10 @@ button.badge.readat.none{background:var(--orange);}
 .chip.gap{margin-top:.75em;box-shadow:0 -.4em 0 -.15em var(--green);}
 .chip.fly{position:fixed;left:0;top:0;z-index:999;pointer-events:none;box-shadow:0 6px 18px rgba(0,0,0,.3);transform-origin:0 0;border-color:var(--green);background:#fff;}
 #board.locked .chip{cursor:default;}
+/* 見るだけの事業所：直す・送るボタンをかくす */
+body.viewonly :is(#save,#undo,#ai,#rules,#send,#lw,.pc .add,#board .add){display:none;}
+body.viewonly #board .notecell .none{visibility:hidden;}
+body.viewonly :is(.mn,.pc .d .dv){cursor:default;}
 
 .notecell{padding:.2em .4em;font-size:.86em;line-height:1.45;cursor:pointer;background:#fffaf0;}
 .notecell p{margin:0;}

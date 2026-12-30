@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { createGateStore, callGate } from '../js/store/gateStore.js';
 import { createStore } from '../js/store/index.js';
+import { pickFacility, pageUrl } from '../js/core/facilityPick.js';
 import { loadGateSession, saveGateSession, clearGateSession } from '../js/gate-config.js';
 import { ConflictError, AuthError } from '../js/store/errors.js';
 
@@ -329,4 +330,32 @@ test('GAS：月曜の朝に、利用予定の取りこみ（attendance.yml）を
   /* 鍵に Actions の許可が無いときは、何が要るかを言って止まる（トリガーの失敗メールで気づける） */
   gate.kick.code = 403;
   assert.throws(() => gate.sandbox.okosu_torikomi(), /Actions を「Read and write」/);
+});
+
+test('GAS：見るだけの事業所は、読めるが、保存も LINE WORKS への送信もできない', () => {
+  const { gate, out } = loggedIn('fit@example.com', { access: { 'fit@example.com': ['fit', 'funny:view'] } });
+  const r = gate.post({ action: 'read', session: out.session, paths: ['data/facilities.json', 'data/funny/weeks/2026-11-09.json'] });
+  assert.equal(r.ok, true);
+  assert.deepEqual(JSON.parse(r.files[0].text).facilities.map(f => [f.id, !!f.readOnly]), [['funny', true], ['fit', false]]);
+  assert.equal(JSON.parse(r.files[1].text).weekStart, '2026-11-09');
+  const before = gate.log.length;
+  for (const path of ['data/funny/weeks/2026-11-09.json', 'data/funny/stay/2026-12-01.json', 'data/funny/rules.json', 'publish-requests/funny-2026-11-09-20261109T100000.json']) {
+    const w = gate.post({ action: 'write', session: out.session, path, text: '{"facilityId":"funny","weekStart":"2026-11-09"}' });
+    assert.equal(w.error, 'forbidden', path);
+    assert.ok(w.message.includes('見るだけ'), path);
+  }
+  assert.equal(gate.log.length, before, 'GitHub へは何も頼まない');
+  assert.equal(gate.post({ action: 'write', session: out.session, path: 'data/fit/rules.json', text: '{}' }).ok, true, '自分の事業所は、これまでどおり保存できる');
+  assert.equal(gate.post({ action: 'read', session: out.session, paths: ['data/hitoiki/weeks/2026-11-09.json'] }).error, 'forbidden', '書いていない事業所は読めない');
+});
+
+test('開く事業所：見るだけの事業所は、次に開いたときの事業所にしない', () => {
+  const list = [{ id: 'funny', readOnly: true }, { id: 'fit' }, { id: 'yahatagaoka' }];
+  assert.equal(pickFacility(list, {}).id, 'fit', '一覧の先頭が見るだけでも、自分の事業所から');
+  assert.equal(pickFacility(list, { remembered: 'funny' }).id, 'fit');
+  assert.equal(pickFacility(list, { remembered: 'yahatagaoka' }).id, 'yahatagaoka');
+  assert.equal(pickFacility(list, { asked: 'funny', remembered: 'fit' }).id, 'funny', '自分で切りかえたときは開ける');
+  assert.equal(pickFacility(list, { asked: 'nai' }).id, 'fit');
+  assert.equal(pickFacility([list[0]], {}).id, 'funny', '見るだけしか無ければ、それを開く');
+  assert.equal(pageUrl('stay.html', '?otameshi=1&f=funny', 'fit'), 'stay.html?otameshi=1&f=fit');
 });

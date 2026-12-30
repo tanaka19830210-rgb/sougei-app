@@ -17,6 +17,7 @@
      ACCESS            … だれがどの事業所を見てよいか。JSON で書く
                          例：{"a@example.com":["funny"],"b@example.com":"*"}
                          "*" は全事業所。メールアドレスは小文字で
+                         "funny:view" のように :view を付けると「見るだけ」（保存と LINE WORKS への送信を断る）
 
    デプロイ：ウェブアプリ／実行するユーザー＝自分／アクセスできるユーザー＝全員
    （ログインの確かめは、この中で行う）
@@ -94,7 +95,13 @@ function accessOf_(email) {
   return null;
 }
 
+/* 見てよいか（「見るだけ」もふくむ） */
 function mayUse_(facilities, fid) {
+  return mayEdit_(facilities, fid) || facilities.indexOf(fid + ':view') >= 0;
+}
+
+/* 直してよいか（保存・LINE WORKS への送信） */
+function mayEdit_(facilities, fid) {
   return facilities === '*' || facilities.indexOf(fid) >= 0;
 }
 
@@ -240,6 +247,7 @@ function checkPath_(who, path, writing) {
   var rule = ruleOf_(path);
   if (!rule) throw fail_('forbidden', 'このファイルは、あつかえません');
   if (rule.fid && !mayUse_(who.facilities, rule.fid)) throw fail_('forbidden', 'この事業所は、見られない設定です');
+  if (writing && rule.fid && !mayEdit_(who.facilities, rule.fid)) throw fail_('forbidden', 'この事業所は、見るだけの設定です');
   if (writing && !rule.write) throw fail_('forbidden', 'このファイルは、書きかえられません');
   if (!writing && rule.noRead) throw fail_('forbidden', 'このファイルは、読めません');
   return rule;
@@ -283,11 +291,12 @@ function read_(who, paths) {
   return { ok: true, files: files };
 }
 
-/* 事業所の一覧は、見てよい事業所だけにしぼって渡す */
+/* 事業所の一覧は、見てよい事業所だけにしぼって渡す。見るだけの事業所には readOnly を付ける */
 function onlyMine_(who, text) {
   var data = JSON.parse(text);
   var list = Array.isArray(data) ? data : (data && data.facilities) || [];
   list = list.filter(function (f) { return f && mayUse_(who.facilities, String(f.id)); });
+  list.forEach(function (f) { if (mayEdit_(who.facilities, String(f.id))) delete f.readOnly; else f.readOnly = true; });
   if (Array.isArray(data)) return JSON.stringify(list);
   data.facilities = list;
   return JSON.stringify(data);
