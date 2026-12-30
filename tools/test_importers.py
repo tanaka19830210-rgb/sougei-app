@@ -186,5 +186,9 @@ check('職員の表：名字だけ・番号とヘルプと利用者は入れな�
 ws.cell(14, 2).value = None
 check('職員の表：「人数」の行が無ければ読まない', ia.read_staff(ws, 1) == [])
 
+w = {'staff': ['森', '川口', '石田']}
+ia.pick_staff(w, ['西村', '森'], ['川口'])
+check('職員の表：対象外の人をはずし、例外の人を足す', w == {'staff': ['森', '石田', '西村'], 'staffSkip': ['川口']})
+
 print('だめが %d 件' % fails if fails else 'すべて OK')
 sys.exit(1 if fails else 0)

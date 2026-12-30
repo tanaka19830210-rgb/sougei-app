@@ -93,6 +93,9 @@ jobs:
               # 職員の表にいないが、運転手のボタンに出す人（例外）
               for name in s.get('staffExtra') or []:
                   cmd += ['--staff-extra', name]
+              # 運転手のボタンに出さない人（調理・事務・退職した人）
+              for name in s.get('staffSkip') or []:
+                  cmd += ['--staff-skip', name]
               # 住所の一覧がある事業所は、方面（市区と町名まで）も読む。areasColumn＝一覧の中の、その事業所の列の見出し
               if s.get('areas'):
                   cmd += ['--areas', s['areas']]

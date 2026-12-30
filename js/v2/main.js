@@ -20,7 +20,7 @@ const lastDay = () => Math.max(...M.DAY_NUMBERS);
 import { escapeHtml } from '../core/html.js';
 import * as M from './model.js';
 import { buildDraft } from './draft.js';
-import { driverChoices, applyAttendance, applyActivities, checkAttendance, checkTogether, checkAreas, hasAttendance, unknownDays, expectedOn, attendanceToText } from './attendance.js';
+import { driverChoices, clearSkippedDrivers, applyAttendance, applyActivities, checkAttendance, checkTogether, checkAreas, hasAttendance, unknownDays, expectedOn, attendanceToText } from './attendance.js';
 import { askAi } from './ai.js';
 import { createBoard } from './board.js';
 import { createPublishRequest } from '../core/publishRequest.js';
@@ -235,9 +235,10 @@ function fitToAttendance() {
 
 /* 下書きを作ったときのお知らせ。いつ読んだ利用予定で作ったかを出す（2026-12-29。その前は、ふだん何も出さなかった）。
    手を打たないといけないとき（表が空・乗せる車が決まらない人がいる）だけ出す */
-function draftStrip(summary, fitted) {
+function draftStrip(summary, fitted, cleared) {
   if (!summary.copiedFrom) return strip('これまでの表がまだ無いので、空の表です。「⋯」から車を足して、人を入れてください。', 'warn');
-  const unplaced = fitted && fitted.used ? unplacedWords(fitted) : '';
+  const noDriver = cleared && cleared.cleared ? `<b style="color:#a3261b">運転手が空らんの便：${cleared.cleared}</b>（${escapeHtml(cleared.names.join('・'))}さんは対象外なので、入れていません。えらびなおしてください）` : '';
+  const unplaced = [fitted && fitted.used ? unplacedWords(fitted) : '', noDriver].filter(Boolean).join('<br>');
   /* 下書きを作ったときは、いつ読んだ利用予定で作ったかを必ず出す（2026-12-29 田中さんの希望） */
   /* 今週の表には出さない。来週・再来週の下書きを作ったときだけ（2026-12-30 田中さんの希望） */
   if (app.weekKey === thisWeek()) return strip(unplaced);
@@ -270,9 +271,10 @@ async function openWeek(key) {
       /* 方面（住所の町名）が利用予定のファイルに入っていれば、戻す人・足す人の車えらびに使う */
       const draft = buildDraft({ facilityId: app.facility.id, weekStart: key, history, tune: { areas: attendance && attendance.areas } });
       const fitted = applyAttendance(draft.week, attendance, history);
-      app.week = applyActivities(fitted.week, attendance).week;
+      const cleared = clearSkippedDrivers(fitted.week, attendance);
+      app.week = applyActivities(cleared.week, attendance).week;
       app.dirty = !!draft.summary.copiedFrom;
-      draftStrip(draft.summary, fitted);
+      draftStrip(draft.summary, fitted, cleared);
     }
     app.roster = M.rosterFrom([app.week, ...history]);
     draw();
@@ -695,9 +697,10 @@ function redraft() {
   if (!window.confirm('これまでの表から、この週を自動で組みなおします。いまの内容は置きかわります（「戻す」で元にもどせます）。')) return;
   const draft = buildDraft({ facilityId: app.facility.id, weekStart: app.weekKey, history: app.history });
   const fitted = applyAttendance(draft.week, app.attendance, app.history);
-  fitted.week.log = [];
-  commit(fitted.week);
-  draftStrip(draft.summary, fitted);
+  const cleared = clearSkippedDrivers(fitted.week, app.attendance);
+  cleared.week.log = [];
+  commit(cleared.week);
+  draftStrip(draft.summary, fitted, cleared);
 }
 
 /* A4よこ（余白を引いて およそ 1060×740 の大きさ）に収まる文字の大きさにする。

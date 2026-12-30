@@ -102,6 +102,26 @@ export function driverChoices(attendance, pastDrivers) {
 }
 
 /*
+  下書きに写ってきた運転手のうち、対象外の人（staffSkip：退職した人など）を空らんにする（2026-12-30）。
+  だれに代えるかはアプリには分からないので、人がえらぶ。新しい下書きだけに使い、保存ずみの表はさわらない。
+  返すもの：{ week, cleared: 空らんにした便の数, names: 空らんにした人 }
+*/
+export function clearSkippedDrivers(source, attendance) {
+  const skip = new Set(((attendance && attendance.staffSkip) || []).map(personKey));
+  const week = clone(source), names = [];
+  let cleared = 0;
+  if (skip.size) DAY_NUMBERS.forEach(day => week.vans.forEach(v => LEGS.forEach(leg => {
+    const trip = week.days[day].trips[v.id][leg];
+    const hit = driverNames(trip.driver).main.find(n => skip.has(n));
+    if (!hit) return;
+    trip.driver = '';
+    if (!names.includes(hit)) names.push(hit);
+    if (trip.rows.length) cleared++;
+  })));
+  return { week, cleared, names };
+}
+
+/*
   方面（2026-12-30）。利用予定のファイルの areas に { 名字: "広島市西区 己斐本町" } の形で入っている
   （住所の一覧から、月曜の取りこみが町名までを写す。番地は持たない）。
   乗る場所が書いてある札（利松・ぴいす など、自宅でない所）は、その場所を方面とする。
