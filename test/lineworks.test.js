@@ -351,9 +351,9 @@ test('配信：画像2枚と PDF。先に全部アップロードしてから、
   assert.match(String(calls[6].init.body), /Content-Type: application\/pdf/);
 });
 
-import { halfRanges } from '../tools/publish/render.js';
-test('半分ずつの画像：6日は 月〜水・木〜土、7日は 月〜木・金〜日', () => {
-  assert.deepEqual(halfRanges([1, 2, 3, 4, 5, 6]), ['1-3', '4-6']);
-  assert.deepEqual(halfRanges([1, 2, 3, 4, 5, 6, 7]), ['1-4', '5-7']);
-  assert.deepEqual(halfRanges(null), ['1-3', '4-6']);
+import { filesToSend } from '../tools/publish/run.js';
+test('送るもの：表の全体を1枚にした画像と PDF（曜日で分けない）', () => {
+  const files = filesToSend({ fileName: 'fit_2027-01-04.png', buffer: Buffer.from('a'), pdf: Buffer.from('b') });
+  assert.deepEqual(files.map(f => [f.fileName, f.kind]), [['fit_2027-01-04.png', 'image'], ['fit_2027-01-04.pdf', 'file']]);
+  assert.equal(filesToSend({ fileName: 'a.png', buffer: Buffer.from('a') }).length, 1);
 });

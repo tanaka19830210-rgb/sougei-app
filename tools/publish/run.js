@@ -101,21 +101,15 @@ async function handleRequest(repo, store, request, requestFile) {
   }
   log(`${facility.name}　${weekStart} 週の送迎表があります。画像にします`);
 
-  const shot = await renderWeekPng({ appDir: APP_DIR, dataDir: DATA_DIR, facilityId: facility.id, weekStart, days: facility.days, extras: true, log });
+  const shot = await renderWeekPng({ appDir: APP_DIR, dataDir: DATA_DIR, facilityId: facility.id, weekStart, extras: true, log });
   return sendImage({ facility, request, weekStart, ...shot });
 }
 
-/* 送るもののならび（2026-12-29）。
-   全体を1枚にした画像は、LINE WORKS の中で字が小さくて読めないという声があった。そこで
-     週の表      … 半分ずつ（月〜水・木〜土）の字の大きい画像 2枚 ＋ PDF
-     1か月の表   … これまでの画像 1枚 ＋ PDF
-   を送る。半分の画像が作れなかったときは、これまでの全体の画像を送る。 */
-export function filesToSend({ fileName, buffer, halves = [], pdf = null }) {
-  const stem = fileName.replace(/\.png$/, '');
-  const images = halves.length
-    ? halves.map((h, i) => ({ fileName: `${stem}-${i + 1}.png`, bytes: h.buffer, kind: 'image', contentType: 'image/png' }))
-    : [{ fileName, bytes: buffer, kind: 'image', contentType: 'image/png' }];
-  return pdf ? [...images, { fileName: `${stem}.pdf`, bytes: pdf, kind: 'file', contentType: 'application/pdf' }] : images;
+/* 送るもののならび：表の全体（月〜土、八幡が丘は1か月）を1枚にした画像 ＋ PDF。
+   2026-12-29 に半分ずつの画像2枚にしたが、分けないでほしいとの希望で1枚に戻した（2026-12-31） */
+export function filesToSend({ fileName, buffer, pdf = null }) {
+  const image = { fileName, bytes: buffer, kind: 'image', contentType: 'image/png' };
+  return pdf ? [image, { fileName: fileName.replace(/\.png$/, '.pdf'), bytes: pdf, kind: 'file', contentType: 'application/pdf' }] : [image];
 }
 
 /* 試しの送り先：失敗の知らせと同じ人（データ側の data/alerts.json の lwUserIds）。公開側に ID は書かない */
@@ -126,9 +120,9 @@ async function testTargets(store) {
 }
 
 /* 画像を置いて、LINE WORKS へ送る（週の表も、1か月のカレンダーも同じ） */
-async function sendImage({ facility, request, weekStart, buffer, size, halves = [], pdf = null }) {
+async function sendImage({ facility, request, weekStart, buffer, size, pdf = null }) {
   const fileName = publishImageName({ facilityId: facility.id, weekStart });
-  const files = filesToSend({ fileName, buffer, halves, pdf });
+  const files = filesToSend({ fileName, buffer, pdf });
   await mkdir(OUT_DIR, { recursive: true });
   const outFile = join(OUT_DIR, fileName);
   await writeFile(outFile, buffer);
