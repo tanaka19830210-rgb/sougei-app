@@ -242,6 +242,19 @@ function findLeg(key) {
 const KINDS = ['送', '迎', '無', '泊'];
 const kindOf = l => (l.mode === 'stay' ? '泊' : l.mode === 'none' ? '無' : l.k === 's' ? '送' : '迎');
 
+const OFTEN = 12;
+function personHtml(people, others) {
+  const btn = (p, more) => `<button type="button" data-v="${escapeHtml(p.name)}"${more ? ' class="more"' : ''}>${escapeHtml(p.name)}</button>`;
+  const rest = others.slice(OFTEN).sort((a, b) => a.name.localeCompare(b.name, 'ja'));
+  return `<div class="quick" id="f-person">
+    ${people.length ? '<span class="qh">この日の利用予定の人</span>' + people.map(p => btn(p)).join('') : ''}
+    ${others.length ? '<span class="qh">よく使う人</span>' + others.slice(0, OFTEN).map(p => btn(p)).join('') : ''}
+    ${rest.length ? rest.map(p => btn(p, true)).join('') : ''}
+    <button type="button" class="typ" data-typ>手で入れる</button></div>
+    ${rest.length ? `<button type="button" class="morebtn" id="f-more">ほかの人も見る（${rest.length}人）</button>` : ''}
+    <input type="text" class="typed" id="f-person-in" placeholder="名前（一覧に無い人）" autocomplete="off">`;
+}
+
 function legForm(date, item) {
   const isNew = !item;
   const day = app.month.days.get(date);
@@ -249,14 +262,16 @@ function legForm(date, item) {
   /* 足すときに選べる人：この日の利用予定に入っている人（予定表のお名前と、表に出す名前） */
   const people = [];
   if (isNew && day) [...day.am, ...day.pm, ...day.stays].forEach(l => { if (!l.manual && !people.some(p => p.id === l.id)) people.push({ id: l.id, name: l.name }); });
+  /* そのほかの人は、よく使う順に12人までボタンで。残りは「ほかの人も見る」で出す */
+  const others = isNew ? S.frequentPeople({ attendance: app.attendance, usual: app.usual, names: app.doc.names }).filter(o => !people.some(p => p.name === o.name || p.id === o.id || o.alias.includes(p.id))) : [];
   const base = item || { date, id: '', name: '', k: 'm', mode: 'car', time: '', place: '', who: '', note: '' };
-  const who = () => item || people.find(p => p.name === choiceValue('f-person')) || { id: '+' + choiceValue('f-person'), name: choiceValue('f-person') };
-  const usualFor = (k, mode, field) => { const p = who(); return p.name ? S.usualOf(app.usual, { id: p.id, name: p.name, k }, mode, field) : []; };
+  const who = () => item || [...people, ...others].find(p => p.name === choiceValue('f-person')) || { id: '+' + choiceValue('f-person'), name: choiceValue('f-person') };
+  const usualFor = (k, mode, field) => { const p = who(); return p.name ? S.usualOf(app.usual, { id: p.id, name: p.name, alias: p.alias, k }, mode, field) : []; };
 
   openSheet(`
     <h3>${S.shortDate(date)}（${S.DAY_NAMES[d.getDay()]}）　${isNew ? '送り迎えを足す' : escapeHtml(base.name) + '様'}</h3>
     ${base.note ? `<p class="sub">予定表のメモ：${escapeHtml(base.note)}</p>` : ''}
-    ${isNew ? `<label>だれ</label>${choiceHtml('f-person', people.map(p => p.name), '', { typing: '名前（利用予定に無い人）' })}` : ''}
+    ${isNew ? `<label>だれ</label>${personHtml(people, others)}` : ''}
     <label>種類</label>
     ${choiceHtml('f-kind', KINDS, isNew ? '' : kindOf(base))}
     <div id="f-halfbox"><label>送り・迎え</label>${choiceHtml('f-half', ['送り', '迎え'], base.k === 's' ? '送り' : '迎え')}</div>
@@ -303,7 +318,8 @@ function legForm(date, item) {
   };
   bindChoice('f-kind', fill);
   bindChoice('f-half', fill);
-  if (isNew) { bindChoice('f-person', () => { place = ''; whoV = ''; time = ''; fill(); }); $('f-person-in').oninput = () => fill(); }
+  if (isNew) { bindChoice('f-person', () => { place = ''; whoV = ''; time = ''; $('f-person').classList.remove('all'); if ($('f-more')) $('f-more').hidden = false; fill(); }); $('f-person-in').oninput = () => fill();
+    if ($('f-more')) $('f-more').onclick = () => { $('f-person').classList.add('all'); $('f-more').hidden = true; }; }
   fill();
 
   $('f-cancel').onclick = closeSheet;

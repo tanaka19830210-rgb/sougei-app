@@ -57,6 +57,8 @@ const byTime = (a, b) => (minutesOf(a.time) ?? 9999) - (minutesOf(b.time) ?? 999
 /* ---------- 利用予定をまとめる ---------- */
 /* files＝週ごとの利用予定（無い週は null）。返すのは 日付 → その日に泊まる人。
    読めていない日（ファイルが無い・来月のシートがまだ無い）は入れない */
+/* 先の月の予定表では、お名前が決まる前の枠に「確定」「待ち」とだけ書いてある。人ではないので読まない */
+const HOLD = /^(確定|待ち|キャンセル待ち|仮|仮予約|未定)$/;
 export function mergeAttendance(files) {
   const days = new Map();
   (files || []).forEach(f => {
@@ -65,7 +67,7 @@ export function mergeAttendance(files) {
     for (let i = 1; i <= 7; i++) {
       const key = addDays(f.weekStart, i - 1);
       if (missing.has(key) || !Array.isArray(f.days[i])) continue;
-      days.set(key, f.days[i].filter(e => e && e.name && !e.absent).map(e => ({
+      days.set(key, f.days[i].filter(e => e && e.name && !e.absent && !HOLD.test(String(e.name).trim())).map(e => ({
         id: String(e.name),
         name: String(e.family || e.name),
         memo: String(e.memo || ''),
@@ -179,7 +181,7 @@ export function addUsualFromWeek(usual, week) {
 export const usualOf = (usual, leg, mode, field) => {
   const map = mode === 'car' ? usual.car : usual.none;
   const sum = new Map();
-  [...new Set([leg.name, leg.id || leg.name])].forEach(n => {
+  [...new Set([leg.name, leg.id || leg.name, ...(leg.alias || [])])].forEach(n => {
     (map.get(`${n}|${leg.k}|${field}`) || new Map()).forEach((c, v) => sum.set(v, (sum.get(v) || 0) + c));
   });
   return top(sum);
@@ -187,6 +189,47 @@ export const usualOf = (usual, leg, mode, field) => {
 export const allPlaces = usual => top(usual.places.get('all'));
 export const allWhos = usual => top(usual.whos.get('all'));
 export const allDrivers = usual => top(usual.drivers.get('all'));
+
+/* よく使う人：手で足すときに選ぶ一覧（多い順）。
+   利用予定に来た回数（連泊は1回）と、前の送迎表・保存した月の表に出た回数を足す。
+   名字だけの記録とフルネームの記録は、あてはまる人が1人だけなら同じ人としてまとめる（alias に別の書きかたを残す）。
+   返すのは [{ id（予定表のお名前）, name（表に出す名前）, count, alias }]。同じ名字の人が2人いるときは、予定表のお名前で出す */
+const plainName = t => String(t || '').replace(/^[①-⑳+＋]+/, '').replace(/[\s　]+/g, '');
+const notPerson = n => !n || /学校|姉弟|兄弟|姉妹|支援|作業|未定/.test(n);   /* 予定表・前の表の、人の名前でない書きこみ */
+export function frequentPeople({ attendance, usual, names = {} }) {
+  const people = new Map();
+  (attendance || new Map()).forEach((list, key) => {
+    const prev = attendance.get(addDays(key, -1));
+    list.forEach(e => {
+      const id = plainName(e.id);
+      if (notPerson(id)) return;
+      if (!people.has(id)) people.set(id, { id, name: names[e.id] || plainName(e.name), family: plainName(e.name), count: 0, alias: [e.id] });
+      if (!prev || !prev.some(x => plainName(x.id) === id)) people.get(id).count++;
+    });
+  });
+  const past = new Map();
+  [usual.car, usual.none].forEach(map => map.forEach((counts, key) => {
+    const [name, , field] = key.split('|');
+    if (field !== 'time' || notPerson(plainName(name))) return;
+    past.set(plainName(name), (past.get(plainName(name)) || 0) + [...counts.values()].reduce((a, b) => a + b, 0));
+  }));
+  const only = test => { const hit = [...people.values()].filter(test); return hit.length === 1 ? hit[0] : null; };
+  [...past].sort((a, b) => b[0].length - a[0].length).forEach(([name, count]) => {
+    const hit = people.get(name) || only(p => p.name === name || p.family === name) || only(p => p.id.startsWith(name));
+    if (hit) { hit.count += count; hit.alias.push(name); } else people.set(name, { id: name, name, family: name, count, alias: [name] });
+  });
+  /* 名字だけで載っている人と、フルネームで載っている人が1人ずつなら、まとめる */
+  [...people.values()].forEach(p => {
+    const full = only(q => q !== p && q.id.length > p.id.length && q.id.startsWith(p.id));
+    if (!full || p.id !== p.family) return;
+    people.set(full.id, { ...full, name: names[full.id] || p.name, family: p.family, count: full.count + p.count, alias: [...new Set([...full.alias, ...p.alias, p.id, full.id])] });
+    people.delete(p.id);
+  });
+  const list = [...people.values()].filter(p => p.name);
+  const same = n => list.filter(p => p.name === n).length > 1;
+  return list.map(p => ({ id: p.id, name: same(p.name) ? p.id : p.name, count: p.count, alias: p.alias }))
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'ja'));
+}
 
 /* 前の送迎表の運転手らんは「1森・2川口」「森・日中支援」のように書いてある。スタッフの名前だけを1人ずつ取り出す */
 export function driverNames(text) {

@@ -222,3 +222,29 @@ test('午前の迎え・午後の送りも、そのまま 迎・送 として出
   assert.equal(saved.legs['2026-12-10|井上|m'].time, '10:00');
   assert.equal(saved.legs['2026-12-12|井上|s'].time, '15:00');
 });
+
+test('よく使う人：来た回数（連泊は1回）と前の記録を足して多い順。同じ名字の2人は予定表のお名前で分ける', () => {
+  const day = (...list) => list.map(([name, family]) => ({ name, family: family || name }));
+  const attendance = S.mergeAttendance([{ weekStart: '2026-12-07', days: {
+    1: day(['①川口'], ['西村太郎', '西村']), 2: day(['川口'], ['西村花子', '西村']), 3: day(['石田']), 4: day(['川口'], ['石田']), 5: [], 6: day(['石田']), 7: []
+  } }]);
+  const usual = S.createUsual();
+  S.addUsual(usual, { name: '森', k: 's', mode: 'car', time: '9:00', place: '自宅' });
+  ['15:00', '15:30', '15:30'].forEach(time => S.addUsual(usual, { name: '石田', k: 'm', mode: 'car', time, place: '自宅' }));
+  const list = S.frequentPeople({ attendance, usual });
+  assert.deepEqual(list.slice(0, 2).map(p => [p.name, p.count]), [['石田', 5], ['川口', 2]]);
+  assert.deepEqual(list.map(p => p.name).sort(), ['川口', '森', '石田', '西村太郎', '西村花子'].sort());
+  assert.equal(S.frequentPeople({ attendance, usual, names: { 石田: '石田A' } })[0].name, '石田A');
+
+  /* 名字だけの記録とフルネームの記録は、1人に決まるときだけまとめる。人でない書きこみは出さない */
+  const u2 = S.createUsual();
+  S.addUsual(u2, { name: '岡田一郎', k: 's', mode: 'car', time: '9:10', place: 'さくら作業所' });
+  S.addUsual(u2, { name: '西村', k: 's', mode: 'car', time: '9:20', place: '自宅' });
+  S.addUsual(u2, { name: 'みどり小学校', k: 's', mode: 'car', time: '9:00', place: '自宅' });
+  const att2 = S.mergeAttendance([{ weekStart: '2026-12-07', days: { 1: day(['岡田'], ['キャンセル待ち']), 2: [], 3: day(['西村太郎', '西村'], ['西村花子', '西村']), 4: [], 5: [], 6: [], 7: [] } }]);
+  const two = S.frequentPeople({ attendance: att2, usual: u2 });
+  assert.deepEqual(two.map(p => p.name).sort(), ['岡田', '西村', '西村太郎', '西村花子'].sort());
+  const okada = two.find(p => p.name === '岡田');
+  assert.equal(okada.count, 2);
+  assert.deepEqual(S.usualOf(u2, { ...okada, k: 's' }, 'car', 'time'), ['9:10'], 'まとめた人は、別の書きかたの記録からも「いつもの時刻」を出す');
+});
