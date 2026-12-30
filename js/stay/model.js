@@ -4,8 +4,8 @@
    - だれがいつ泊まるかは「利用予定」（data/<事業所>/attendance/）から読む。ここでは書きかえない。
    - アプリが保存するのは、送り迎えのしかた・時刻・行き先・運転手だけ（data/<事業所>/stay/<月>-01.json）。
    - 印は4つ：
-       送 … 午前に当社の車で送る（帰る日）
-       迎 … 午後に当社の車で迎えに行く（来る日）
+       送 … 当社の車で送る（帰る日。ふつうは午前）
+       迎 … 当社の車で迎えに行く（来る日。ふつうは午後）
        無 … 当社は送迎しない（母・父・他の事業所・自立）
        泊 … 連泊の途中の日（来る日でも帰る日でもない日）
    画面にさわらない計算だけを置く（node のテストから呼べるように）。
@@ -207,7 +207,7 @@ export function timeFromNote(note, k) {
 
 /* ---------- 1行ぶんの中身を決める（保存してあればそれ、無ければ いつもの値） ---------- */
 /* mode：car＝当社の車（送・迎）／none＝無／stay＝泊／off＝この日は出さない（手で消した）。
-   k：s＝午前（送）／m＝午後（迎）／t＝連泊の途中。手で 送⇔迎 を変えたときは、保存した k が勝つ */
+   k：s＝送り（帰る日）／m＝迎え（来る日）／t＝連泊の途中。時刻の午前・午後とは関係ない。手で 送⇔迎 を変えたときは、保存した k が勝つ */
 export function resolveLeg(leg, doc, usual) {
   const key = legKey(leg);
   const saved = doc && doc.legs && doc.legs[key];
@@ -280,7 +280,7 @@ export function printPlan(month, { heightMm = 172, maxPt = 8, minPt = 5 } = {}) 
       const d = month.days.get(key);
       if (!d || !d.inMonth) return;
       const legs = d.am.length + d.pm.length;
-      /* すきま（0.75行ぶん）：午前と午後の間、送迎の行と泊の間 */
+      /* すきま（0.75行ぶん）：送と迎の間、送迎の行と泊の間 */
       const gaps = (d.am.length && d.pm.length ? 0.75 : 0) + (legs && d.stays.length ? 0.75 : 0);
       most = Math.max(most, 1 + legs + d.stays.length + gaps);
     });
@@ -350,7 +350,7 @@ export function docForSave(doc, month) {
    返すのは [{ date, text, keys:[行のしるし…] }]。印刷には出さない */
 export function checkMonth(month, { seats = DEFAULT_SEATS, savedDoc = null } = {}) {
   const out = [];
-  const half = { s: '午前', m: '午後' };
+  const half = { s: '送り', m: '迎え' };
   const label = l => `${l.name}様（${l.mode === 'car' ? (l.k === 's' ? '送' : '迎') : '無'}）`;
   let noTime = 0;
   month.days.forEach((day, date) => {
@@ -384,7 +384,7 @@ export function checkMonth(month, { seats = DEFAULT_SEATS, savedDoc = null } = {
       Object.keys(savedDoc.legs).forEach(key => {
         const [kd, name, k] = key.split('|');
         const v = savedDoc.legs[key];
-        if (kd === date && !now.has(key) && !(v && v.manual) && k !== 't') out.push({ date, text: `${d} ${name}様（${k === 's' ? '午前' : '午後'}）：利用予定表から消えました`, keys: [], kind: 'gone' });
+        if (kd === date && !now.has(key) && !(v && v.manual) && k !== 't') out.push({ date, text: `${d} ${name}様（${k === 's' ? '送り' : '迎え'}）：利用予定表から消えました`, keys: [], kind: 'gone' });
       });
     }
   });
