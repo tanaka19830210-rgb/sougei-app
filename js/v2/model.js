@@ -358,6 +358,10 @@ export function splitDriver(text) {
   if (!m) return { driver: s, riders: [] };
   return { driver: m[1].trim(), riders: m[2].split(/[\s、,，・\/]+/).filter(Boolean) };
 }
+/* 同乗者を、運転手と同じ行に並べられるか（名字3文字どうしまで。表のますの幅から決めた） */
+export function rideFitsBeside({ driver, riders }, warned = false) {
+  return !riders.length || (driver + riders.join('・')).length + (warned ? 2 : 0) <= 6;   /* ⚠ の印は2文字ぶん */
+}
 export function joinDriver(driver, riders) {
   const d = String(driver || '').trim();
   const list = [...new Set((riders || []).map(r => String(r).trim()).filter(r => r && r !== d))];

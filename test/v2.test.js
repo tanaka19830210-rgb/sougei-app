@@ -411,7 +411,7 @@ test('運転手のえらび先：職員の表があればその名字だけ。�
 });
 
 /* ---------- 2026-12-30：同乗者 ---------- */
-import { splitDriver, joinDriver } from '../js/v2/model.js';
+import { splitDriver, joinDriver, rideFitsBeside } from '../js/v2/model.js';
 
 test('同乗者：運転手らんを分けて、もとの形にもどせる', () => {
   assert.deepEqual(splitDriver('森(川口、石田)'), { driver: '森', riders: ['川口', '石田'] });
@@ -440,4 +440,12 @@ test('対象外の運転手は、下書きで空らんにする。ほかの人�
   assert.deepEqual(r.names, ['森']);
   assert.equal(w.days[1].trips.v1.out.driver, '森(川口)', 'もとの表は変えない');
   assert.equal(clearSkippedDrivers(w, null).cleared, 0);
+});
+
+test('同乗者：名字3文字どうしまでは運転手の横に、長いときだけ下の行に出す', () => {
+  assert.equal(rideFitsBeside(splitDriver('森(川口)')), true);
+  assert.equal(rideFitsBeside(splitDriver('五十嵐(小早川)')), true);
+  assert.equal(rideFitsBeside(splitDriver('五十嵐(川口、石田)')), false);
+  assert.equal(rideFitsBeside(splitDriver('五十嵐(小早川)'), true), false, '注意の印がつくと横に入らない');
+  assert.equal(rideFitsBeside(splitDriver('車いす点検 五十嵐')), true, '同乗者がいなければ、長い書きこみでも行は折らない');
 });
