@@ -174,5 +174,17 @@ people = ia.read_areas(io.BytesIO(buf.getvalue()), 'ファニー')
 got = ia.areas_for(people, [{'name': '森 太郎', 'family': '森'}, {'name': '川口 一郎', 'family': '川口'}, {'name': '石田', 'family': '石田'}, {'name': '西村 四郎', 'family': '西村'}])
 check('方面：その事業所の人だけ・氏名が合う人・名字が2人いて決まらない人は入れない', got == {'森': '広島市西区 己斐本町', '川口': '広島市南区 宇品神田'})
 
+# 職員の表：名字だけを上から順に。社員番号・ヘルプ・利用者は入れない
+wb = openpyxl.Workbook()
+ws = wb.active
+ws.cell(1, 2, '10日休み')
+ws.cell(2, 3, datetime.datetime(2027, 1, 1))              # 見出しに「氏名」が無い形（ファニー）
+for r, v in ((4, '森　太郎'), (5, 53), (6, '川口 花子'), (8, '【ヘルプ】'), (10, '森　次郎'), (12, 'ポー'), (14, '人数'), (16, '氏　　名'), (18, '石田 一郎')):
+    ws.cell(r, 2, v)
+ws.cell(16, 3, 1)
+check('職員の表：名字だけ・番号とヘルプと利用者は入れない', ia.read_staff(ws, 1) == ['森', '川口', 'ポー'])
+ws.cell(14, 2).value = None
+check('職員の表：「人数」の行が無ければ読まない', ia.read_staff(ws, 1) == [])
+
 print('だめが %d 件' % fails if fails else 'すべて OK')
 sys.exit(1 if fails else 0)

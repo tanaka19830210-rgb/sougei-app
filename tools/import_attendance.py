@@ -135,6 +135,29 @@ def read_month(ws, year, month):
     return days
 
 
+def read_staff(ws, month):
+    """
+    月のシートの上にある職員の表から、名字を上から順に返す（運転手をえらぶボタンに使う）。
+    表のはじまり＝C列がその月の1日になっている最初の行。おわり＝B列が「人数」の行。
+    名前の下の行の社員番号（数字）と「ヘルプ」は入れない。同じ名字は1つにまとめる
+    """
+    names, inside = [], False
+    for r in range(1, min(ws.max_row, 120) + 1):
+        b = norm(ws.cell(r, 2).value)
+        if not inside:
+            v = ws.cell(r, 3).value
+            inside = isinstance(v, (datetime.datetime, datetime.date)) and (v.month, v.day) == (month, 1)
+            continue
+        if compact(b).startswith('人数'):
+            return names
+        if not compact(b) or re.search(r'[0-9]|ヘルプ', b) or compact(b) == '氏名':
+            continue
+        family = re.split(r'\s+', b.strip())[0]
+        if family not in names:
+            names.append(family)
+    return []                                          # 「人数」の行が無ければ、職員の表とみなさない
+
+
 # ------------------------------------------------------------
 # ショートステイ（八幡が丘）の月のシートを読む
 # ------------------------------------------------------------
@@ -234,7 +257,7 @@ def read_weeks(xlsx, week_starts, known=()):
     import warnings
     warnings.simplefilter('ignore')
     wb = openpyxl.load_workbook(xlsx, data_only=True)
-    months = {}
+    months, staff = {}, {}
     out = []
     stay = any(is_stay_month(wb[n]) for n in wb.sheetnames if re.fullmatch(r'\d{6}', n))
     for start in week_starts:
@@ -253,6 +276,10 @@ def read_weeks(xlsx, week_starts, known=()):
             if months[ym] is None:
                 week.setdefault('missing', []).append(date.isoformat())
             week['days'][str(i + 1)] = (months[ym] or {}).get(date, [])
+            if not stay and months[ym] is not None:
+                if ym not in staff:
+                    staff[ym] = read_staff(wb['%04d%02d' % ym], date.month)
+                week['staff'] = week.get('staff', []) + [n for n in staff[ym] if n not in week.get('staff', [])]
         out.append(week)
     return out
 
