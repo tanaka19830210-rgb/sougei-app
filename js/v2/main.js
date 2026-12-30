@@ -18,6 +18,7 @@ import { currentWeekKey, shiftWeekKey, weekLongLabel, weekShortLabel } from '../
 /* 週の最後の曜日（生活介護は土＝6、ショートステイは日＝7） */
 const lastDay = () => Math.max(...M.DAY_NUMBERS);
 import { escapeHtml } from '../core/html.js';
+import { pickFacility, pageUrl } from '../core/facilityPick.js';
 import * as M from './model.js';
 import { buildDraft } from './draft.js';
 import { driverChoices, clearSkippedDrivers, applyAttendance, applyActivities, checkAttendance, checkTogether, checkAreas, hasAttendance, unknownDays, expectedOn, attendanceToText } from './attendance.js';
@@ -41,6 +42,21 @@ const app = {
   warnings: [], attendance: null, history: [], roster: { people: [], drivers: [], capacity: {} },
   rules: [], undo: [], preview: null, shas: new Map(), board: null, gate: null
 };
+
+/* 見るだけの事業所か（GAS が事業所の一覧に readOnly を付ける。保存と送信は GAS でも断る） */
+const viewOnly = () => !!(app.facility && app.facility.readOnly);
+const VIEW_TEXT = 'この事業所は見るだけです。直すのは、その事業所のアカウントでおねがいします';
+
+/* 事業所を選んだとき：見るだけなら、直すボタンをかくして札を出す */
+function showMode() {
+  const badge = $('modebadge'), local = app.store.mode === 'local';
+  document.body.classList.toggle('viewonly', viewOnly());
+  /* 本番で自分の事業所のときは何も出さない。お試しモードのときは、見本のデータだと分かるよう札を出す */
+  badge.textContent = viewOnly() ? '見るだけ' : local ? 'お試し' : '';
+  badge.hidden = !badge.textContent;
+  badge.className = 'badge' + (badge.hidden ? '' : ' local');
+  badge.title = app.store.label || '';
+}
 
 /* ---------- 小さな道具 ---------- */
 let toastTimer = null;
@@ -114,7 +130,7 @@ const wakuListHtml = () => `<div class="wakulist"><b>札のわくの意味</b>${
 function draw() {
   const showing = app.preview ? app.preview.week : app.week;
   const warnings = [...M.checkWeek(showing, app.roster), ...checkAttendance(showing, app.attendance), ...checkTogether(showing, app.history), ...checkAreas(showing, app.history, app.attendance && app.attendance.areas)];
-  app.board.render({ week: showing, warnings, changes: app.preview ? app.preview.changes : [], locked: !!app.preview, roster: app.roster, days: app.renderDays });
+  app.board.render({ week: showing, warnings, changes: app.preview ? app.preview.changes : [], locked: !!app.preview || viewOnly(), roster: app.roster, days: app.renderDays });
   $('weeklabel').textContent = weekShortLabel(app.weekKey, lastDay());
   /* 作るのは今週・来週・再来週。どれを開いているかを、ボタンの色で示す */
   $('prev').classList.toggle('solid', app.weekKey === thisWeek());
@@ -134,7 +150,7 @@ function draw() {
   w.textContent = `⚠ 注意 ${shown.length}`;
   $('rules').textContent = `送迎ルール ${app.rules.length}`;
   w.onclick = () => {
-    const sheet = openSheet(`<h3>注意するところ（${shown.length}）</h3><ul class="warnlist">${shown.map(x => `<li>${escapeHtml(x.text)}</li>`).join('')}</ul>${wakuListHtml()}<div class="row">${shown.some(x => x.kind === 'missing' || x.kind === 'extra') ? '<button class="btn2" data-fit type="button">利用予定に合わせて直す</button>' : ''}<div class="grow"></div><button class="btn2" data-close>とじる</button></div>`, { middle: true });
+    const sheet = openSheet(`<h3>注意するところ（${shown.length}）</h3><ul class="warnlist">${shown.map(x => `<li>${escapeHtml(x.text)}</li>`).join('')}</ul>${wakuListHtml()}<div class="row">${!viewOnly() && shown.some(x => x.kind === 'missing' || x.kind === 'extra') ? '<button class="btn2" data-fit type="button">利用予定に合わせて直す</button>' : ''}<div class="grow"></div><button class="btn2" data-close>とじる</button></div>`, { middle: true });
     sheet.querySelector('[data-close]').onclick = closeSheet;
     const fitBtn = sheet.querySelector('[data-fit]');
     if (fitBtn) fitBtn.onclick = () => { closeSheet(); fitToAttendance(); };
@@ -144,6 +160,7 @@ function draw() {
 
 /* 表を変える。変える前の形を「戻す」用に取っておく */
 function commit(nextWeek) {
+  if (viewOnly()) { toast(VIEW_TEXT, 'warn'); return; }
   app.undo.push(M.clone(app.week));
   if (app.undo.length > 40) app.undo.shift();
   app.week = nextWeek;
@@ -273,8 +290,9 @@ async function openWeek(key) {
       const fitted = applyAttendance(draft.week, attendance, history);
       const cleared = clearSkippedDrivers(fitted.week, attendance);
       app.week = applyActivities(cleared.week, attendance).week;
-      app.dirty = !!draft.summary.copiedFrom;
-      draftStrip(draft.summary, fitted, cleared);
+      app.dirty = !!draft.summary.copiedFrom && !viewOnly();
+      if (viewOnly()) strip('<b>この週は、まだ保存されていません。</b>いま見えているのは、アプリが作った下書きです。決まった送迎ではありません。', 'warn');
+      else draftStrip(draft.summary, fitted, cleared);
     }
     app.roster = M.rosterFrom([app.week, ...history]);
     draw();
@@ -295,6 +313,7 @@ async function leaveOk() {
 
 /* ---------- 保存 ---------- */
 async function save() {
+  if (viewOnly()) { toast(VIEW_TEXT, 'warn'); return; }
   const data = { ...app.week, schemaVersion: M.SCHEMA_VERSION, facilityId: app.facility.id, weekStart: app.weekKey, updatedAt: new Date().toISOString(), updatedBy: app.config.editorName || (app.gate ? app.gate.email : '') };
   $('save').disabled = true;
   try {
@@ -636,6 +655,7 @@ function showAnswer(said, answer) {
 }
 
 async function saveRules(list) {
+  if (viewOnly()) { toast(VIEW_TEXT, 'warn'); return; }
   try {
     await writeFile(rulesPath(app.facility.id), { schemaVersion: M.SCHEMA_VERSION, facilityId: app.facility.id, updatedAt: new Date().toISOString(), rules: list }, `送迎ルール ${app.facility.shortName || app.facility.name} を更新`);
     app.rules = list;
@@ -662,13 +682,13 @@ function rulesSheet() {
 function menuSheet() {
   const sheet = openSheet(`<h3>その他</h3><div class="menu">
     <button type="button" data-a="print">印刷する（A4よこ1枚）</button>
-    <button type="button" data-a="fit">利用予定に合わせて直す${hasAttendance(app.attendance) ? `（${escapeHtml(readAtLabel())}）` : '（まだ読みこまれていません）'}</button>
+    ${viewOnly() ? '' : `<button type="button" data-a="fit">利用予定に合わせて直す${hasAttendance(app.attendance) ? `（${escapeHtml(readAtLabel())}）` : '（まだ読みこまれていません）'}</button>
     <button type="button" data-a="redraft">下書きを作りなおす（これまでの表から組みなおす）</button>
     <button type="button" data-a="van">車を足す</button>
     <button type="button" data-a="rules">送迎ルールを見る・直す（${app.rules.length}）</button>
     <button type="button" data-a="clear">この週を空にする</button>
     <a href="settings.html">設定（保存先・AI の鍵）</a>
-    <a href="v1.html">前の画面（旧アプリ）を開く</a>
+    <a href="v1.html">前の画面（旧アプリ）を開く</a>`}
     ${app.gate ? `<button type="button" data-a="logout">ログアウト（${escapeHtml(app.gate.email || '')}）</button>` : ''}
     </div><div class="row"><div class="grow"></div><button class="btn2" data-a="close" type="button">とじる</button></div>`, { middle: true });
   sheet.onclick = e => {
@@ -712,6 +732,7 @@ function fitForPaper() {
 /* ---------- LINE WORKS へ送る ---------- */
 /* データ側に「送ってほしい」という小さなファイルを置く。それを合図に GitHub Actions が画像を作って送る */
 async function sendToLineWorks() {
+  if (viewOnly()) { toast(VIEW_TEXT, 'warn'); return; }
   if (app.store.mode === 'local') { toast('お試しモードでは送れません', 'warn'); return; }
   if (app.dirty) {
     if (!window.confirm('まだ保存していない変更があります。保存してから送りますか？')) return;
@@ -805,12 +826,7 @@ export async function start() {
     if (!app.gate) { showLogin(''); return; }
   }
   app.store = createStore(app.config, { local: trial, gate: useGate ? { url: GATE.url, session: currentSession } : null });
-  const badge = $('modebadge');
-  /* 本番のときは何も出さない。お試しモードのときだけ、見本のデータだと分かるよう札を出す */
-  badge.textContent = app.store.mode === 'local' ? 'お試し' : '';
-  badge.hidden = app.store.mode !== 'local';
-  badge.className = 'badge' + (app.store.mode === 'local' ? ' local' : '');
-  badge.title = app.store.label || '';
+  showMode();
 
   /* ならべ方を見くらべるための入口：アドレスの後ろに ?layout=tall（たて積み）か ?layout=wide（よこ並べ）を付ける */
   const layout = params.get('layout') || (render ? 'wide' : 'auto');      /* 画像づくりは、いつも横ならべ（自動だと、車の多い表がたて積みになり、細長くて右に余白が出た） */
@@ -837,10 +853,14 @@ export async function start() {
     return;
   }
   if (!app.facilities.length) { strip('事業所の一覧（data/facilities.json）が読めませんでした。設定を確かめてください。', 'error'); return; }
-  app.facility = app.facilities.find(f => f.id === (render ? params.get('f') : app.config.facilityId)) || (render ? null : app.facilities[0]);
+  app.facility = render ? app.facilities.find(f => f.id === params.get('f')) || null
+    : pickFacility(app.facilities, { asked: params.get('f'), remembered: app.config.facilityId });
   if (!app.facility) { document.body.dataset.render = 'error:事業所が見つかりません'; return; }
   /* ショートステイ（設定に view:"stay"）は、1か月の画面（stay.html）で作る。画像づくり（?render=1）は、これまでどおりこの画面 */
   if (!render && app.facility.view === 'stay') { location.replace('stay.html' + location.search); return; }
+  /* ?f= は画面を移るときの受けわたしだけに使う。残すと、開きなおしたときに自分の事業所へもどらない */
+  if (!render && params.has('f')) { params.delete('f'); history.replaceState(null, '', location.pathname + (String(params) ? '?' + params : '')); }
+  showMode();
   M.useFacility(app.facility);
   $('facility').innerHTML = app.facilities.map(f => `<option value="${escapeHtml(f.id)}">${escapeHtml(f.shortName || f.name)}</option>`).join('');
   $('facility').value = app.facility.id;
@@ -852,10 +872,12 @@ export async function start() {
     if (!(await leaveOk())) { $('facility').value = app.facility.id; return; }
     app.facility = app.facilities.find(f => f.id === $('facility').value);
     M.useFacility(app.facility);
-    try { app.config = saveConfig({ ...app.config, facilityId: app.facility.id }); } catch (e) { /* 覚えられなくても動く */ }
-    if (app.facility.view === 'stay') { app.dirty = false; location.href = 'stay.html' + location.search; return; }
+    if (!viewOnly()) try { app.config = saveConfig({ ...app.config, facilityId: app.facility.id }); } catch (e) { /* 覚えられなくても動く */ }
+    if (app.facility.view === 'stay') { app.dirty = false; location.href = pageUrl('stay.html', location.search, app.facility.id); return; }
+    showMode();
     openWeek(app.weekKey);
   };
+  $('board').addEventListener('click', e => { if (viewOnly() && e.target.closest('.cell,.notecell,.vanname')) toast(VIEW_TEXT, 'warn'); });
   $('prev').onclick = async () => { if (app.weekKey !== thisWeek() && await leaveOk()) openWeek(thisWeek()); };
   $('next').onclick = async () => { if (app.weekKey !== nextWeek() && await leaveOk()) openWeek(nextWeek()); };
   $('next2').onclick = async () => { if (app.weekKey !== weekAfterNext() && await leaveOk()) openWeek(weekAfterNext()); };
