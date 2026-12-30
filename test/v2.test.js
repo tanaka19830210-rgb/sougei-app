@@ -409,3 +409,21 @@ test('運転手のえらび先：職員の表があればその名字だけ。�
   assert.deepEqual(driverChoices({ staff: [] }, past), ['森', '川口', '井上']);
   assert.deepEqual(driverChoices(null, []), []);
 });
+
+/* ---------- 2026-12-30：同乗者 ---------- */
+import { splitDriver, joinDriver } from '../js/v2/model.js';
+
+test('同乗者：運転手らんを分けて、もとの形にもどせる', () => {
+  assert.deepEqual(splitDriver('森(川口、石田)'), { driver: '森', riders: ['川口', '石田'] });
+  assert.deepEqual(splitDriver('森（川口）'), { driver: '森', riders: ['川口'] });
+  assert.deepEqual(splitDriver('タオル(西村) 森'), { driver: 'タオル(西村) 森', riders: [] });
+  assert.deepEqual(splitDriver(''), { driver: '', riders: [] });
+  assert.equal(joinDriver('森', ['川口', '川口', '森']), '森(川口)');
+  assert.equal(joinDriver('森', []), '森');
+});
+
+test('同乗者：次の週の下書きには引きつがない（運転手は引きつぐ）', () => {
+  const old = week('2026-11-09', w => { put(w, 1, 'v1', 'out', '井上', '08:30'); w.days[1].trips.v1.out.driver = '森(川口)'; });
+  const { week: next } = buildDraft({ facilityId: 'x', weekStart: '2026-11-16', history: [old] });
+  assert.equal(next.days[1].trips.v1.out.driver, '森');
+});
