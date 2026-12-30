@@ -350,6 +350,20 @@ export function driverNames(text) {
   return { main, sub: sub.filter(n => !main.includes(n)) };
 }
 
+/* 運転手らんを「運転手」と「同乗者」に分ける（2026-12-30）。しまう形は、前からある「森(川口、石田)」のまま。
+   さいごがかっこで終わる形だけを分ける。「タオル(○○) 森」のような書きこみは、そのまま運転手らんに出す */
+export function splitDriver(text) {
+  const s = String(text == null ? '' : text).trim();
+  const m = /^([^()（）]+)[(（]([^()（）]+)[)）]$/.exec(s);
+  if (!m) return { driver: s, riders: [] };
+  return { driver: m[1].trim(), riders: m[2].split(/[\s、,，・\/]+/).filter(Boolean) };
+}
+export function joinDriver(driver, riders) {
+  const d = String(driver || '').trim();
+  const list = [...new Set((riders || []).map(r => String(r).trim()).filter(r => r && r !== d))];
+  return d && list.length ? `${d}(${list.join('、')})` : d;
+}
+
 /* 連絡らんの「○○さん休み」から、1日お休みの職員の名前を取りだす。
    「○○さんPM休み」「○○さんAM休み」（半日）と、「○○様休み」（利用者）は取らない */
 export function staffOffNames(notes) {

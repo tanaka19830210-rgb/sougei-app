@@ -9,7 +9,7 @@
      指でずらせなくなるため）。マウスはすぐ持ち上がる。
    ============================================================ */
 
-import { DAY_NUMBERS, DAY_NAMES, LEGS, LEG_NAMES, dayCounts, shortTime, personKey, normText, seatsOf, noteColorOf } from './model.js';
+import { splitDriver, DAY_NUMBERS, DAY_NAMES, LEGS, LEG_NAMES, dayCounts, shortTime, personKey, normText, seatsOf, noteColorOf } from './model.js';
 import { escapeHtml } from '../core/html.js';
 import { dateOfDay, mdLabel } from '../core/dates.js';
 
@@ -69,7 +69,9 @@ export function createBoard({ stage, board, handlers, layout = 'auto' }) {
           const full = slots > 0 && trip.rows.length >= slots;
           const cls = ['cell', leg, vi % 2 ? 'alt' : '', changedCell.has(key) ? 'changed' : '', warnCell.has(key) ? 'warn' : '', trip.rows.length || trip.driver ? '' : 'empty', full ? 'full' : ''].filter(Boolean).join(' ');
           html.push(`<div class="${cls}" data-day="${day}" data-van="${escapeHtml(van.id)}" data-leg="${leg}">`);
-          html.push(`<div class="drv"><i>${LEG_NAMES[leg][0]}</i><span class="${trip.driver ? (warnDriver.has(key) ? 'bad' : '') : 'none'}">${escapeHtml(trip.driver || '運転手')}</span>${trip.rows.length ? `<em class="cnt${cap.seats && trip.rows.length > cap.seats ? ' over' : cap.seats && trip.rows.length === cap.seats ? ' full' : ''}">${trip.rows.length}${cap.seats ? '/' + cap.seats : ''}</em>` : ''}${slots ? '' : '<u class="add" title="人を足す">＋</u>'}</div>`);
+          const ride = splitDriver(trip.driver);
+          html.push(`<div class="drv"><i>${LEG_NAMES[leg][0]}</i><span class="${trip.driver ? (warnDriver.has(key) ? 'bad' : '') : 'none'}">${escapeHtml(ride.driver || '運転手')}</span>${trip.rows.length ? `<em class="cnt${cap.seats && trip.rows.length > cap.seats ? ' over' : cap.seats && trip.rows.length === cap.seats ? ' full' : ''}">${trip.rows.length}${cap.seats ? '/' + cap.seats : ''}</em>` : ''}${slots ? '' : '<u class="add" title="人を足す">＋</u>'}</div>`);
+          if (ride.riders.length) html.push(`<div class="ride"><b>同乗</b>${escapeHtml(ride.riders.join('・'))}</div>`);
           trip.rows.forEach((row, i) => {
             const k = `${key}|${personKey(row.name)}`;
             const c2 = ['chip', row.flag || '', warnKey.has(k) ? 'warn' : '', changedName.has(k) ? 'changed' : ''].filter(Boolean).join(' ');
@@ -278,7 +280,7 @@ export function createBoard({ stage, board, handlers, layout = 'auto' }) {
     const cell = e.target.closest('.cell');
     if (cell) {
       if (e.target.closest('.add, .slot')) handlers.onAddRider(cellInfo(cell));
-      else if (e.target.closest('.drv')) handlers.onTapDriver(cellInfo(cell));
+      else if (e.target.closest('.drv,.ride')) handlers.onTapDriver(cellInfo(cell));
       return;
     }
     const note = e.target.closest('.notecell');

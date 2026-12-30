@@ -471,6 +471,7 @@ def main():
     ap.add_argument('--ahead', type=int, default=1, help='来週から、なん週さきまで読むか（1＝来週だけ、2＝再来週も）')
     ap.add_argument('--activities', help='月間予定表（活動予定表）：Dropbox の id か場所。--xlsx のときは手もとのファイル')
     ap.add_argument('--activities-skip', action='append', help='活動から、はずす言葉（生産活動）。書かなければ「内職」')
+    ap.add_argument('--staff-extra', action='append', default=[], help='職員の表にいないが、運転手のボタンに出す人（例外）。何回でも書ける')
     ap.add_argument('--areas', help='住所の一覧（利用者情報_統合一覧）：Dropbox の id か場所。--xlsx のときは手もとのファイル')
     ap.add_argument('--areas-column', help='住所の一覧の、その事業所の列の見出し（「ファニー」など）')
     ap.add_argument('--month', action='append', help='その月にかかる週をぜんぶ読む（YYYY-MM）。ショートステイの1か月の表に使う。2つ書けば2か月ぶん')
@@ -512,6 +513,8 @@ def main():
         if a.activities and not activities_error:
             w['activities'] = activities.get(w['weekStart'], {})
             w['activitiesReadAt'] = now.isoformat(timespec='minutes')
+        if a.staff_extra and w.get('staff'):
+            w['staff'] += [n for n in a.staff_extra if n not in w['staff']]
         if people is not None:
             w['areas'] = areas_for(people, [e for d in w['days'].values() for e in d])
         count = sum(1 for d in w['days'].values() for e in d if not e.get('absent'))

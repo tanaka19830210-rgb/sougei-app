@@ -95,6 +95,14 @@ button.badge.readat.none{background:var(--orange);}
 .drv span.bad::before{content:"⚠ ";}
 .drv .add{margin-left:auto;text-decoration:none;color:#9aa0a6;font-weight:700;padding:0 .5em;font-size:1.15em;line-height:1;}
 
+/* 同乗者（いる便にだけ出る細い1行） */
+.ride{font-size:.8em;line-height:1.4;color:#4b3a86;padding-left:.2em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;}
+.ride b{background:#e9e4f5;border-radius:.3em;padding:0 .35em;margin-right:.35em;}
+.rideadd{font:inherit;font-size:15px;border:2px dashed #b9aede;background:#faf8ff;color:#4b3a86;border-radius:10px;padding:8px 14px;margin-top:12px;cursor:pointer;}
+.ridebox{border:2px solid #d9d2ef;background:#faf8ff;border-radius:12px;padding:2px 12px 12px;margin-top:12px;}
+.rideadd[hidden],.ridebox[hidden]{display:none;}
+.ridebox .quick button.on{background:#6b57b5;border-color:#6b57b5;}
+
 .chip{display:flex;align-items:baseline;gap:.3em;padding:0 .3em 0 .35em;margin-top:1px;border-radius:.3em;background:#fff;
   border:1px solid #dfe5df;border-left:.3em solid var(--pc,transparent);cursor:grab;white-space:nowrap;}
 .chip .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;font-weight:500;}

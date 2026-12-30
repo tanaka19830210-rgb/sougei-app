@@ -12,7 +12,7 @@
    その週だけの事情は、このあと声や文字で AI に伝えて直す。
    ============================================================ */
 
-import { createEmptyWeek, DAY_NUMBERS, LEGS, personKey, normText, clone, vanByName, isFull } from './model.js';
+import { splitDriver, createEmptyWeek, DAY_NUMBERS, LEGS, personKey, normText, clone, vanByName, isFull } from './model.js';
 import { chooseVan } from './attendance.js';
 
 const LOOK_BACK = 5;      /* いつもの人かどうかを、直近なん週で見るか */
@@ -52,7 +52,7 @@ export function buildDraft({ facilityId, weekStart, history, tune }) {
         const van = vanByName(week, sv.name);
         if (!van) return;
         const from = src.days[day].trips[sv.id][leg];
-        week.days[day].trips[van.id][leg] = { driver: from.driver, rows: clone(from.rows).map(r => { delete r.flag; return r; }) };
+        week.days[day].trips[van.id][leg] = { driver: splitDriver(from.driver).driver /* 同乗者は毎回ちがうので引きつがない */, rows: clone(from.rows).map(r => { delete r.flag; return r; }) };
       });
 
       const now = ridersOfDay(week, day, leg);

@@ -61,7 +61,9 @@ function strip(html, kind) {
   app.board && requestAnimationFrame(refit);
 }
 
-function refit() { if (app.board.isFit) app.board.fit(); }
+/* 画像づくり（?render=1）の準備ができたあとは、大きさを変えない。
+   撮るときにブラウザが縦に広がって resize が来て、途中で字の大きさが変わり、下の1行が切れていた（2026-12-30） */
+function refit() { if (!document.body.dataset.render && app.board.isFit) app.board.fit(); }
 
 async function readFile(path) {
   const result = await app.store.readJson(path);
@@ -432,15 +434,37 @@ function moveRider(from, to) {
 function driverSheet(pos) {
   const trip = app.week.days[pos.day].trips[pos.vanId][pos.leg];
   const van = app.week.vans.find(v => v.id === pos.vanId);
+  const now = M.splitDriver(trip.driver);
+  const choices = driverChoices(app.attendance, app.roster.drivers);
+  const buttons = key => choices.map(d => `<button type="button" data-${key}="${escapeHtml(d)}">${escapeHtml(d)}</button>`).join('');
   const sheet = openSheet(`
     <h3>${M.DAY_NAMES[pos.day]}曜・${escapeHtml(van.name)}・${M.LEG_NAMES[pos.leg]}の運転手</h3>
-    <input type="text" id="f-driver" value="${escapeHtml(trip.driver)}" autocomplete="off">
-    <div class="quick">${driverChoices(app.attendance, app.roster.drivers).map(d => `<button type="button" data-d="${escapeHtml(d)}">${escapeHtml(d)}</button>`).join('')}</div>
+    <input type="text" id="f-driver" value="${escapeHtml(now.driver)}" autocomplete="off">
+    <div class="quick">${buttons('d')}</div>
+    <button class="rideadd" id="f-rideadd" type="button"${now.riders.length ? ' hidden' : ''}>＋ 同乗者をつける</button>
+    <div class="ridebox" id="f-ridebox"${now.riders.length ? '' : ' hidden'}>
+      <label>同乗者（押すとつく。もう一度押すとはずれる）</label>
+      <input type="text" id="f-ride" value="${escapeHtml(now.riders.join('、'))}" placeholder="一覧にいない人は、ここに打つ" autocomplete="off">
+      <div class="quick">${buttons('r')}</div>
+    </div>
     <div class="row"><div class="grow"></div>
     <button class="btn2" id="f-cancel" type="button">やめる</button><button class="btn2 go" id="f-ok" type="button">決定</button></div>`, { middle: true });
   sheet.querySelectorAll('[data-d]').forEach(b => { b.onclick = () => { $('f-driver').value = b.dataset.d; }; });
+  /* 同乗者：ふだんは「＋」だけ。押すと名字のボタンが出る */
+  const riders = () => $('f-ride').value.split(/[\s、,，・\/()（）]+/).filter(Boolean);
+  const paint = () => sheet.querySelectorAll('[data-r]').forEach(b => b.classList.toggle('on', riders().includes(b.dataset.r)));
+  $('f-rideadd').onclick = () => { $('f-rideadd').hidden = true; $('f-ridebox').hidden = false; $('f-ridebox').scrollIntoView({ block: 'nearest' }); };
+  sheet.querySelectorAll('[data-r]').forEach(b => { b.onclick = () => {
+    const list = riders();
+    $('f-ride').value = (list.includes(b.dataset.r) ? list.filter(n => n !== b.dataset.r) : [...list, b.dataset.r]).join('、');
+    paint();
+  }; });
+  $('f-ride').oninput = paint;
+  paint();
   $('f-cancel').onclick = closeSheet;
-  $('f-ok').onclick = () => { const driver = $('f-driver').value.trim(); closeSheet(); applyAndCommit([{ type: 'driver', van: van.name, days: [pos.day], leg: pos.leg, driver }]); };
+  $('f-ok').onclick = () => {
+    if (riders().length && !$('f-driver').value.trim()) { toast('先に運転手をえらんでください', 'warn'); return; }
+    const driver = M.joinDriver($('f-driver').value, riders()); closeSheet(); applyAndCommit([{ type: 'driver', van: van.name, days: [pos.day], leg: pos.leg, driver }]); };
 }
 
 /* 連絡らん。1行＝1つの連絡。下に行ごとの「文字の色」ボタンを出す（黒・赤・青・緑） */
@@ -786,7 +810,7 @@ export async function start() {
   badge.title = app.store.label || '';
 
   /* ならべ方を見くらべるための入口：アドレスの後ろに ?layout=tall（たて積み）か ?layout=wide（よこ並べ）を付ける */
-  const layout = new URLSearchParams(location.search).get('layout') || 'auto';
+  const layout = params.get('layout') || (render ? 'wide' : 'auto');      /* 画像づくりは、いつも横ならべ（自動だと、車の多い表がたて積みになり、細長くて右に余白が出た） */
   closeOnOutsideTap();
   app.board = createBoard({
     stage: $('stage'), board: $('board'), layout,

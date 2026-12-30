@@ -90,6 +90,9 @@ jobs:
                   cmd += ['--activities', s['activities']]
                   for word in s.get('activitiesSkip') or []:
                       cmd += ['--activities-skip', word]
+              # 職員の表にいないが、運転手のボタンに出す人（例外）
+              for name in s.get('staffExtra') or []:
+                  cmd += ['--staff-extra', name]
               # 住所の一覧がある事業所は、方面（市区と町名まで）も読む。areasColumn＝一覧の中の、その事業所の列の見出し
               if s.get('areas'):
                   cmd += ['--areas', s['areas']]
