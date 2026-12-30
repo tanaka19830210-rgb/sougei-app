@@ -11,7 +11,7 @@
    画面はさわらない（test/ からそのまま呼べる）。
    ============================================================ */
 
-import { DAY_NUMBERS, DAY_NAMES, LEGS, LEG_NAMES, personKey, normText, clone, vanByName, isFull } from './model.js';
+import { DAY_NUMBERS, DAY_NAMES, LEGS, LEG_NAMES, personKey, normText, clone, vanByName, isFull, driverNames } from './model.js';
 
 /* その日に利用する人の一覧：名字 → { out, ret, outPlace, retPlace, memo } */
 export function expectedOn(attendance, day) {
@@ -82,6 +82,23 @@ function lastRide(history, name, day, leg, place) {
     }
   }
   return fallback;
+}
+
+/*
+  運転手をえらぶボタンにならべる名字（2026-12-30 田中さんの希望）。
+  利用予定と同じ Excel の、職員の表の名字（staff）をそのまま使う。
+  staff が無い週（まだ読んでいない・前に読んだ）は、これまでの運転手らんから、
+  「森(川口)」「○○クリーニング 森」のような書きこみを落として名字だけにする。
+*/
+export function driverChoices(attendance, pastDrivers) {
+  const staff = attendance && Array.isArray(attendance.staff) ? attendance.staff.map(String).filter(Boolean) : [];
+  if (staff.length) return staff;
+  const out = [];
+  (pastDrivers || []).forEach(text => {
+    const { main } = driverNames(text);
+    if (main.length === 1 && main[0] !== '未定' && !out.includes(main[0])) out.push(main[0]);
+  });
+  return out;
 }
 
 /*

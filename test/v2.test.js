@@ -399,3 +399,13 @@ test('方面：これまで同じ便になったことのない市区の組み�
   assert.equal(checkAreas(now, history, null).length, 0);
   assert.equal(checkAreas(now, history.slice(0, 2), areas).length, 0, '過去の表が少ないときは言わない');
 });
+
+/* ---------- 2026-12-30：運転手のえらび先は、Excel の職員の名字 ---------- */
+import { driverChoices } from '../js/v2/attendance.js';
+
+test('運転手のえらび先：職員の表があればその名字だけ。無ければ、これまでの運転手から書きこみを落とす', () => {
+  const past = ['森', '川口(石田)', '○○クリーニング 森', '森(西村)', '未定', '井上'];
+  assert.deepEqual(driverChoices({ staff: ['岡田', '森'] }, past), ['岡田', '森']);
+  assert.deepEqual(driverChoices({ staff: [] }, past), ['森', '川口', '井上']);
+  assert.deepEqual(driverChoices(null, []), []);
+});

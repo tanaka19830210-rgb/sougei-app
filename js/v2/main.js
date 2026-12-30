@@ -20,7 +20,7 @@ const lastDay = () => Math.max(...M.DAY_NUMBERS);
 import { escapeHtml } from '../core/html.js';
 import * as M from './model.js';
 import { buildDraft } from './draft.js';
-import { applyAttendance, applyActivities, checkAttendance, checkTogether, checkAreas, hasAttendance, unknownDays, expectedOn, attendanceToText } from './attendance.js';
+import { driverChoices, applyAttendance, applyActivities, checkAttendance, checkTogether, checkAreas, hasAttendance, unknownDays, expectedOn, attendanceToText } from './attendance.js';
 import { askAi } from './ai.js';
 import { createBoard } from './board.js';
 import { createPublishRequest } from '../core/publishRequest.js';
@@ -80,6 +80,24 @@ function openSheet(html, { middle = false } = {}) {
   return $('sheet');
 }
 function closeSheet() { $('shade').className = 'shade'; $('sheet').innerHTML = ''; }
+
+/*
+  入力らんの外（うす暗いところ）を押したら閉じる（2026-12-30 田中さんの希望）。「やめる」と同じで、中身は変わらない。
+  ・押しはじめも外だったときだけ閉じる（札を押した指がそのまま外になる、文字をなぞって外へ出る、で閉じないように）
+  ・連絡・AI・ルールの大きな文字らんを書きかえている途中は、書いた文が消えないよう閉じない
+*/
+function closeOnOutsideTap() {
+  const shade = $('shade');
+  let from = null;
+  shade.addEventListener('pointerdown', e => { from = e.target; });
+  shade.addEventListener('click', e => {
+    const outside = e.target === shade && from === shade;
+    from = null;
+    if (!outside) return;
+    if ([...$('sheet').querySelectorAll('textarea')].some(t => t.value !== t.defaultValue)) { toast('書きかけの文があります。「決定」か「やめる」を押してください', 'warn'); return; }
+    closeSheet();
+  });
+}
 
 /* ---------- 描きなおす ---------- */
 /* 札のわくの意味。札を押したとき（1人分）と、「注意」のいちばん下（まとめて）に出す */
@@ -219,8 +237,10 @@ function draftStrip(summary, fitted) {
   if (!summary.copiedFrom) return strip('これまでの表がまだ無いので、空の表です。「⋯」から車を足して、人を入れてください。', 'warn');
   const unplaced = fitted && fitted.used ? unplacedWords(fitted) : '';
   /* 下書きを作ったときは、いつ読んだ利用予定で作ったかを必ず出す（2026-12-29 田中さんの希望） */
+  /* 今週の表には出さない。来週・再来週の下書きを作ったときだけ（2026-12-30 田中さんの希望） */
+  if (app.weekKey === thisWeek()) return strip(unplaced);
   const source = fitted && fitted.used
-    ? `<b>${escapeHtml(whenWords(app.attendance.readAt) || '日時不明')}</b> に Excel から読んだ利用予定で、下書きを作りました。そのあとの Excel の直しは入っていません。`
+    ? `<b class="draftnote">${escapeHtml(whenWords(app.attendance.readAt) || '日時不明')}</b> に Excel から読んだ利用予定で、下書きを作りました。そのあとの Excel の直しは入っていません。`
     : 'この週の利用予定は、まだ読んでいません。これまでの表を写しただけの下書きです（利用予定は月曜の朝に読みます）。';
   strip([source, unplaced].filter(Boolean).join('<br>'), fitted && fitted.used ? '' : 'warn');
 }
@@ -276,6 +296,7 @@ async function save() {
   try {
     await writeFile(weekPath(app.facility.id, app.weekKey), data, `送迎表 ${app.facility.shortName || app.facility.name} ${app.weekKey}週 を更新`);
     app.dirty = false; app.exists = true;
+    if ($('strip').querySelector('.draftnote')) strip('');      /* 保存したら「下書きを作りました」は用ずみ */
     toast(app.store.mode === 'local' ? 'この端末の中に保存しました（お試しモード）' : '保存しました');
   } catch (e) {
     console.error(e);
@@ -414,14 +435,12 @@ function driverSheet(pos) {
   const sheet = openSheet(`
     <h3>${M.DAY_NAMES[pos.day]}曜・${escapeHtml(van.name)}・${M.LEG_NAMES[pos.leg]}の運転手</h3>
     <input type="text" id="f-driver" value="${escapeHtml(trip.driver)}" autocomplete="off">
-    <div class="quick">${app.roster.drivers.slice(0, 14).map(d => `<button type="button" data-d="${escapeHtml(d)}">${escapeHtml(d)}</button>`).join('')}</div>
-    <div class="row"><button class="btn2" id="f-week" type="button">この車の今週ぜんぶに入れる</button><div class="grow"></div>
+    <div class="quick">${driverChoices(app.attendance, app.roster.drivers).map(d => `<button type="button" data-d="${escapeHtml(d)}">${escapeHtml(d)}</button>`).join('')}</div>
+    <div class="row"><div class="grow"></div>
     <button class="btn2" id="f-cancel" type="button">やめる</button><button class="btn2 go" id="f-ok" type="button">決定</button></div>`, { middle: true });
   sheet.querySelectorAll('[data-d]').forEach(b => { b.onclick = () => { $('f-driver').value = b.dataset.d; }; });
   $('f-cancel').onclick = closeSheet;
-  const done = days => { const driver = $('f-driver').value.trim(); closeSheet(); applyAndCommit([{ type: 'driver', van: van.name, days, leg: days.length > 1 ? undefined : pos.leg, driver }]); };
-  $('f-ok').onclick = () => done([pos.day]);
-  $('f-week').onclick = () => done(M.DAY_NUMBERS);
+  $('f-ok').onclick = () => { const driver = $('f-driver').value.trim(); closeSheet(); applyAndCommit([{ type: 'driver', van: van.name, days: [pos.day], leg: pos.leg, driver }]); };
 }
 
 /* 連絡らん。1行＝1つの連絡。下に行ごとの「文字の色」ボタンを出す（黒・赤・青・緑） */
@@ -768,6 +787,7 @@ export async function start() {
 
   /* ならべ方を見くらべるための入口：アドレスの後ろに ?layout=tall（たて積み）か ?layout=wide（よこ並べ）を付ける */
   const layout = new URLSearchParams(location.search).get('layout') || 'auto';
+  closeOnOutsideTap();
   app.board = createBoard({
     stage: $('stage'), board: $('board'), layout,
     handlers: {
