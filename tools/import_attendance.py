@@ -135,6 +135,17 @@ def read_month(ws, year, month):
     return days
 
 
+def pick_staff(week, extra=(), skip=()):
+    """職員の名字から、対象外の人（skip）をはずし、例外の人（extra）を足す。
+    対象外の人は staffSkip にも書く（前の週の運転手を写すときに、アプリが空らんにする）"""
+    if not week.get('staff'):
+        return
+    kept = [n for n in week['staff'] if n not in skip]
+    week['staff'] = kept + [n for n in extra if n not in kept]
+    if skip:
+        week['staffSkip'] = list(skip)
+
+
 def read_staff(ws, month):
     """
     月のシートの上にある職員の表から、名字を上から順に返す（運転手をえらぶボタンに使う）。
@@ -472,6 +483,7 @@ def main():
     ap.add_argument('--activities', help='月間予定表（活動予定表）：Dropbox の id か場所。--xlsx のときは手もとのファイル')
     ap.add_argument('--activities-skip', action='append', help='活動から、はずす言葉（生産活動）。書かなければ「内職」')
     ap.add_argument('--staff-extra', action='append', default=[], help='職員の表にいないが、運転手のボタンに出す人（例外）。何回でも書ける')
+    ap.add_argument('--staff-skip', action='append', default=[], help='運転手のボタンに出さない人の名字（調理・事務・退職した人）。何回でも書ける')
     ap.add_argument('--areas', help='住所の一覧（利用者情報_統合一覧）：Dropbox の id か場所。--xlsx のときは手もとのファイル')
     ap.add_argument('--areas-column', help='住所の一覧の、その事業所の列の見出し（「ファニー」など）')
     ap.add_argument('--month', action='append', help='その月にかかる週をぜんぶ読む（YYYY-MM）。ショートステイの1か月の表に使う。2つ書けば2か月ぶん')
@@ -513,8 +525,7 @@ def main():
         if a.activities and not activities_error:
             w['activities'] = activities.get(w['weekStart'], {})
             w['activitiesReadAt'] = now.isoformat(timespec='minutes')
-        if a.staff_extra and w.get('staff'):
-            w['staff'] += [n for n in a.staff_extra if n not in w['staff']]
+        pick_staff(w, a.staff_extra, a.staff_skip)
         if people is not None:
             w['areas'] = areas_for(people, [e for d in w['days'].values() for e in d])
         count = sum(1 for d in w['days'].values() for e in d if not e.get('absent'))

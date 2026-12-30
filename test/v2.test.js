@@ -427,3 +427,17 @@ test('同乗者：次の週の下書きには引きつがない（運転手は�
   const { week: next } = buildDraft({ facilityId: 'x', weekStart: '2026-11-16', history: [old] });
   assert.equal(next.days[1].trips.v1.out.driver, '森');
 });
+
+/* ---------- 2026-12-30：運転手の対象外（退職した人など） ---------- */
+import { clearSkippedDrivers } from '../js/v2/attendance.js';
+
+test('対象外の運転手は、下書きで空らんにする。ほかの人はそのまま', () => {
+  const w = week('2026-11-16', x => { put(x, 1, 'v1', 'out', '井上', '08:30'); x.days[1].trips.v1.out.driver = '森(川口)'; x.days[1].trips.v2.out.driver = '石田(森)'; x.days[2].trips.v1.out.driver = '森'; });
+  const r = clearSkippedDrivers(w, { staffSkip: ['森'] });
+  assert.equal(r.week.days[1].trips.v1.out.driver, '');
+  assert.equal(r.week.days[1].trips.v2.out.driver, '石田(森)');
+  assert.equal(r.cleared, 1, '人の乗っていない便は数えない');
+  assert.deepEqual(r.names, ['森']);
+  assert.equal(w.days[1].trips.v1.out.driver, '森(川口)', 'もとの表は変えない');
+  assert.equal(clearSkippedDrivers(w, null).cleared, 0);
+});
