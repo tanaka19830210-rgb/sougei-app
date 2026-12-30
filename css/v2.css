@@ -96,8 +96,10 @@ button.badge.readat.none{background:var(--orange);}
 .drv .add{margin-left:auto;text-decoration:none;color:#9aa0a6;font-weight:700;padding:0 .5em;font-size:1.15em;line-height:1;}
 
 /* 同乗者（いる便にだけ出る細い1行） */
-.ride{font-size:.8em;line-height:1.4;color:#4b3a86;padding-left:.2em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;}
-.ride b{background:#e9e4f5;border-radius:.3em;padding:0 .35em;margin-right:.35em;}
+.drv .ride{font-style:normal;font-size:.93em;color:#4b3a86;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;}
+.drv.long{flex-wrap:wrap;}
+.drv.long .ride{order:9;flex:0 0 100%;}
+.drv .ride b{background:#e9e4f5;border-radius:.3em;padding:0 .25em;margin-right:.2em;}
 .rideadd{font:inherit;font-size:15px;border:2px dashed #b9aede;background:#faf8ff;color:#4b3a86;border-radius:10px;padding:8px 14px;margin-top:12px;cursor:pointer;}
 .ridebox{border:2px solid #d9d2ef;background:#faf8ff;border-radius:12px;padding:2px 12px 12px;margin-top:12px;}
 .rideadd[hidden],.ridebox[hidden]{display:none;}
