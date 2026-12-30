@@ -15,6 +15,7 @@ import { callGate } from '../store/gateStore.js';
 import { createRepository } from '../store/repository.js';
 import { createPublishRequest } from '../core/publishRequest.js';
 import { escapeHtml } from '../core/html.js';
+import { whenWords, oldestReadAt, isStale } from '../core/readAt.js';
 import { pickFacility, pageUrl } from '../core/facilityPick.js';
 import * as S from './model.js';
 
@@ -88,6 +89,8 @@ async function openMonth(ym) {
     ]);
     app.ym = ym;
     app.attendance = S.mergeAttendance(attFiles);
+    /* いつ Excel から読んだか（この月の日をふくむ週だけを見る） */
+    app.readAt = oldestReadAt(attFiles.filter(f => f && f.weekStart && [0, 6].some(n => S.monthOf(S.addDays(f.weekStart, n)) === ym)));
     app.usual = S.createUsual();
     weeks.forEach(w => S.addUsualFromWeek(app.usual, w));
     docs.forEach(d => S.addUsualFromDoc(app.usual, d));
@@ -101,8 +104,11 @@ async function openMonth(ym) {
     strip('');
     rebuild();
     const known = [...app.month.days.values()].some(d => d.inMonth && d.known);
+    /* 月曜の読みこみが止まっているときだけ、帯で知らせる（読むのは今月と来月だけなので、前の月では出さない） */
+    const stale = known && ym >= thisMonth() && isStale(app.readAt) ? `<b>今週の利用予定を、まだ Excel から読めていません。</b>いまの表は ${escapeHtml(whenWords(app.readAt))} に読んだものです。` : '';
     if (!known) strip('この月の利用予定が、まだ読みこまれていません。', 'warn');
-    else if (viewOnly() && !app.savedDoc) strip('<b>この月は、まだ保存されていません。</b>いま見えているのは、アプリが作った下書きです。決まった送迎ではありません。', 'warn');
+    else if (viewOnly() && !app.savedDoc) strip('<b>この月は、まだ保存されていません。</b>いま見えているのは、アプリが作った下書きです。決まった送迎ではありません。' + (stale ? '<br>' + stale : ''), 'warn');
+    else if (stale) strip(stale, 'warn');
   } catch (e) {
     console.error(e);
     if (loginAgainIfNeeded(e)) return;
@@ -155,12 +161,22 @@ function draw() {
   $('save').classList.toggle('dirty', app.dirty);
   $('save').disabled = !app.dirty;
   const w = $('warn');
-  w.hidden = !app.warnings.length;
+  /* 注意が0でも残す（押すと、利用予定を読んだ日時が見られる） */
+  w.hidden = false;
+  w.classList.toggle('calm', !app.warnings.length);
   w.textContent = `⚠ 注意 ${app.warnings.length}`;
 }
 
 function showWarnings() {
-  const sheet = openSheet(`<h3>注意するところ（${app.warnings.length}）</h3><ul class="warnlist">${app.warnings.map(x => `<li>${escapeHtml(x.text)}</li>`).join('')}</ul><p class="mini">黄色い行が、注意のある行です。印刷には出ません。</p><div class="row"><div class="grow"></div><button class="btn2" data-close type="button">とじる</button></div>`);
+  const when = whenWords(app.readAt);
+  const read = when
+    ? `利用予定は <b>${escapeHtml(when)}</b> に Excel から読みました。<br>読むのは毎週月曜の朝です。そのあとの Excel の直しは入っていません。`
+    : [...app.month.days.values()].some(d => d.inMonth && d.known) ? '利用予定を Excel から読んだ日時は、分かりません。'
+      : 'この月の利用予定は、まだ Excel から読んでいません。<br>読むのは毎週月曜の朝で、今月と来月のぶんです。';
+  const list = app.warnings.length
+    ? `<ul class="warnlist">${app.warnings.map(x => `<li>${escapeHtml(x.text)}</li>`).join('')}</ul><p class="mini">黄色い行が、注意のある行です。印刷には出ません。</p>`
+    : '<p>注意するところは、ありません。</p>';
+  const sheet = openSheet(`<h3>注意するところ（${app.warnings.length}）</h3><p class="readnote">${read}</p>${list}<div class="row"><div class="grow"></div><button class="btn2" data-close type="button">とじる</button></div>`);
   sheet.querySelector('[data-close]').onclick = closeSheet;
 }
 

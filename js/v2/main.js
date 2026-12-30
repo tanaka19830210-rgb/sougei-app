@@ -18,6 +18,7 @@ import { currentWeekKey, shiftWeekKey, weekLongLabel, weekShortLabel } from '../
 /* 週の最後の曜日（生活介護は土＝6、ショートステイは日＝7） */
 const lastDay = () => Math.max(...M.DAY_NUMBERS);
 import { escapeHtml } from '../core/html.js';
+import { whenWords } from '../core/readAt.js';
 import { pickFacility, pageUrl } from '../core/facilityPick.js';
 import * as M from './model.js';
 import { buildDraft } from './draft.js';
@@ -202,17 +203,6 @@ function attendanceWords(r) {
   if (r.removed.length) lines.push(`はずした人：${namesWords(r.removed)}`);
   if (r.unplaced.length) lines.push(unplacedWords(r));
   return lines.join('<br>');
-}
-
-/* 「12/28（月）11:50」の形。読めなければ空 */
-function whenWords(iso) {
-  const t = iso ? new Date(iso) : null;
-  if (!t || isNaN(t)) return '';
-  /* 端末の時計の設定によらず、いつも日本の時刻で出す */
-  const p = {};
-  new Intl.DateTimeFormat('ja-JP', { timeZone: 'Asia/Tokyo', month: 'numeric', day: 'numeric', weekday: 'short', hour: 'numeric', minute: '2-digit', hour12: false })
-    .formatToParts(t).forEach(x => { p[x.type] = x.value; });
-  return `${p.month}/${p.day}（${p.weekday}）${Number(p.hour) % 24}:${p.minute}`;
 }
 
 function readAtLabel() {
